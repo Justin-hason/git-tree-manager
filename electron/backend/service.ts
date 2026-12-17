@@ -5,9 +5,7 @@ import {
   MIN_GIT_VERSION,
   type AppSettings,
   type BootstrapData,
-  type BranchInfo,
   type BranchList,
-  type CommitInfo,
   type CreateBranchInput,
   type CreateWorktreeInput,
   type DeleteBranchInput,
@@ -21,272 +19,29 @@ import {
   type RepositoryInfo,
   type SwitchBranchInput,
   type TrackBranchInput,
-  type WorktreeChanges,
   type WorktreeInfo,
   type WorktreePreview,
   type WorktreeState,
 } from '../../src/shared/types';
+import { parseBranchRefs } from './branch-parser';
+import { mapWithConcurrency } from './concurrency';
 import { AppError, firstLine, toAppError } from './errors';
+import { evaluateGitEnvironment, parseGitVersion } from './git-capabilities';
 import { combineOutput, formatCommand, GitRunner, type GitResult, type GitRunOptions } from './git-runner';
+import { canonicalPath, folderNameProblem, pathKey, samePath } from './path-utils';
 import { Store, type StoredRepository } from './store';
+import {
+  emptyChanges,
+  parseCommitLine,
+  parseStatusPorcelainV2,
+  parseWorktreePorcelain,
+  type RawWorktree,
+} from './worktree-parser';
 
-/* -------------------------------------------------------------------------- */
-/* Parsing helpers                                                            */
-/* -------------------------------------------------------------------------- */
-
-interface RawWorktree {
-  path: string;
-  head: string | null;
-  branch: string | null;
-  detached: boolean;
-  bare: boolean;
-  isMain: boolean;
-  locked: boolean;
-  lockReason?: string;
-  prunable: boolean;
-  prunableReason?: string;
-}
-
-interface ParsedStatus {
-  oid: string | null;
-  head: string | null;
-  upstream: string | null;
-  ahead: number;
-  behind: number;
-  changes: WorktreeChanges;
-}
-
-const EMPTY_CHANGES: WorktreeChanges = {
-  modified: 0,
-  added: 0,
-  deleted: 0,
-  staged: 0,
-  unstaged: 0,
-  untracked: 0,
-  conflicted: 0,
-  total: 0,
-  modifiedFiles: [],
-  addedFiles: [],
-  deletedFiles: [],
-  stagedFiles: [],
-  unstagedFiles: [],
-  untrackedFiles: [],
-  conflictedFiles: [],
-};
-
-function emptyChanges(): WorktreeChanges {
-  return { ...EMPTY_CHANGES, modifiedFiles: [], addedFiles: [], deletedFiles: [], stagedFiles: [], unstagedFiles: [], untrackedFiles: [], conflictedFiles: [] };
-}
-
-function parseWorktreePorcelain(stdout: string): RawWorktree[] {
-  const result: RawWorktree[] = [];
-  let current: RawWorktree | null = null;
-  for (const token of stdout.split('\0')) {
-    if (!token) {
-      if (current) {
-        result.push(current);
-        current = null;
-      }
-      continue;
-    }
-    if (token.startsWith('worktree ')) {
-      if (current) result.push(current);
-      const rawPath = token.slice('worktree '.length);
-      current = {
-        path: canonicalPath(rawPath),
-        head: null,
-        branch: null,
-        detached: false,
-        bare: false,
-        isMain: false,
-        locked: false,
-        prunable: false,
-      };
-    } else if (current) {
-      if (token.startsWith('HEAD ')) current.head = token.slice(5);
-      else if (token.startsWith('branch ')) current.branch = token.slice(7).replace(/^refs\/heads\//, '');
-      else if (token === 'detached') current.detached = true;
-      else if (token === 'bare') current.bare = true;
-      else if (token === 'locked' || token.startsWith('locked ')) {
-        current.locked = true;
-        current.lockReason = token.slice(7).trim() || undefined;
-      } else if (token === 'prunable' || token.startsWith('prunable ')) {
-        current.prunable = true;
-        current.prunableReason = token.slice(9).trim() || undefined;
-      }
-    }
-  }
-  if (current) result.push(current);
-  result.forEach((item, index) => {
-    item.isMain = index === 0;
-  });
-  return result;
-}
-
-function parseStatusPorcelainV2(stdout: string): ParsedStatus {
-  let oid: string | null = null;
-  let head: string | null = null;
-  let upstream: string | null = null;
-  let ahead = 0;
-  let behind = 0;
-  const modified = new Set<string>();
-  const added = new Set<string>();
-  const deleted = new Set<string>();
-  const staged = new Set<string>();
-  const unstaged = new Set<string>();
-  const untracked = new Set<string>();
-  const conflicted = new Set<string>();
-
-  const classify = (filePath: string, x: string, y: string, renamed = false) => {
-    if (x !== '.' && x !== '?') staged.add(filePath);
-    if (y !== '.' && y !== '?') unstaged.add(filePath);
-    if (x === 'A' || y === 'A') added.add(filePath);
-    if (x === 'D' || y === 'D') deleted.add(filePath);
-    if (['M', 'R', 'T', 'C', 'U'].includes(x) || ['M', 'R', 'T', 'C', 'U'].includes(y) || renamed) {
-      modified.add(filePath);
-    }
-  };
-
-  const tokens = stdout.split('\0');
-  for (let index = 0; index < tokens.length; index += 1) {
-    const token = tokens[index];
-    if (!token) continue;
-    if (token.startsWith('# ')) {
-      const body = token.slice(2);
-      if (body.startsWith('branch.oid ')) {
-        const value = body.slice('branch.oid '.length).trim();
-        oid = value && value !== '(initial)' ? value : null;
-      } else if (body.startsWith('branch.head ')) {
-        const value = body.slice('branch.head '.length).trim();
-        head = value === '(detached)' ? null : value;
-      } else if (body.startsWith('branch.upstream ')) {
-        upstream = body.slice('branch.upstream '.length).trim() || null;
-      } else if (body.startsWith('branch.ab ')) {
-        const match = body.match(/\+(\d+)\s+-(\d+)/);
-        if (match) {
-          ahead = Number(match[1]);
-          behind = Number(match[2]);
-        }
-      }
-      continue;
-    }
-    const kind = token[0];
-    if (kind === '?') {
-      const filePath = token.slice(2);
-      untracked.add(filePath);
-      added.add(filePath);
-      continue;
-    }
-    if (kind === '!') continue;
-    if (kind === '1' || kind === '2') {
-      const parts = token.split(' ');
-      const xy = parts[1] ?? '..';
-      const filePath = (kind === '1' ? parts.slice(8) : parts.slice(9)).join(' ');
-      // In -z output, type 2 records are followed by the original path as its own token.
-      if (kind === '2') index += 1;
-      if (filePath) classify(filePath, xy[0] ?? '.', xy[1] ?? '.', kind === '2');
-      continue;
-    }
-    if (kind === 'u') {
-      const parts = token.split(' ');
-      const xy = parts[1] ?? 'UU';
-      const filePath = parts.slice(10).join(' ');
-      if (filePath) {
-        classify(filePath, xy[0] ?? 'U', xy[1] ?? 'U');
-        conflicted.add(filePath);
-      }
-    }
-  }
-
-  const totalSet = new Set<string>();
-  for (const set of [modified, added, deleted, staged, unstaged, untracked, conflicted]) {
-    for (const file of set) totalSet.add(file);
-  }
-
-  return {
-    oid,
-    head,
-    upstream,
-    ahead,
-    behind,
-    changes: {
-      modified: modified.size,
-      added: added.size,
-      deleted: deleted.size,
-      staged: staged.size,
-      unstaged: unstaged.size,
-      untracked: untracked.size,
-      conflicted: conflicted.size,
-      total: totalSet.size,
-      modifiedFiles: [...modified],
-      addedFiles: [...added],
-      deletedFiles: [...deleted],
-      stagedFiles: [...staged],
-      unstagedFiles: [...unstaged],
-      untrackedFiles: [...untracked],
-      conflictedFiles: [...conflicted],
-    },
-  };
-}
-
-function parseCommitLine(line: string): CommitInfo | null {
-  const fields = line.trim().split('\x1f');
-  if (fields.length < 5) return null;
-  const [hash, shortHash, date, author, subject] = fields;
-  if (!hash) return null;
-  return { hash, shortHash: shortHash || hash.slice(0, 7), date, author, subject };
-}
-
-function parseVersion(text: string): string | null {
-  const match = text.match(/git version\s+(\d+)\.(\d+)(?:\.(\d+))?/i);
-  if (!match) return null;
-  return `${match[1]}.${match[2]}.${match[3] ?? '0'}`;
-}
-
-function compareVersions(a: string, b: string): number {
-  const left = a.split('.').map((item) => Number(item) || 0);
-  const right = b.split('.').map((item) => Number(item) || 0);
-  for (let i = 0; i < 3; i += 1) {
-    const diff = (left[i] ?? 0) - (right[i] ?? 0);
-    if (diff !== 0) return diff;
-  }
-  return 0;
-}
-
-/* -------------------------------------------------------------------------- */
-/* Path helpers                                                               */
-/* -------------------------------------------------------------------------- */
-
-function canonicalPath(input: string): string {
-  const resolved = path.resolve(input);
-  try {
-    return fs.realpathSync.native(resolved);
-  } catch {
-    return resolved;
-  }
-}
-
-function pathKey(input: string): string {
-  const resolved = path.resolve(input);
-  const trimmed = resolved.length > 3 ? resolved.replace(/[\\/]+$/, '') : resolved;
-  return process.platform === 'win32' ? trimmed.toLowerCase() : trimmed;
-}
-
-function samePath(a: string, b: string): boolean {
-  return pathKey(a) === pathKey(b);
-}
-
-function folderNameProblem(folderName: string, platform: string): string | null {
-  if (!folderName) return '请输入工作区目录名。';
-  if (folderName === '.' || folderName === '..') return '目录名不能是“.”或“..”。';
-  if (/[<>:"|?*\u0000-\u001f]/.test(folderName)) return '目录名包含系统不允许的字符（< > : " | ? *）。';
-  if (folderName.includes('/') || folderName.includes('\\')) return '目录名只能是一级文件夹名称，不能包含斜杠。';
-  if (platform === 'win32') {
-    if (/[. ]$/.test(folderName)) return 'Windows 目录名不能以空格或句点结尾。';
-    if (/^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i.test(folderName)) return '该名称是 Windows 保留的设备名，请更换目录名。';
-  }
-  return null;
-}
+/** Upper bound for parallel per-worktree Git queries inside one repository refresh. */
+export const WORKTREE_SCAN_CONCURRENCY = 4;
+/** Upper bound for how many repositories refreshAll scans at the same time. */
+export const REPOSITORY_REFRESH_CONCURRENCY = 2;
 
 function branchSyntaxProblem(name: string): string | null {
   if (!name) return '请输入分支名称。';
@@ -490,45 +245,12 @@ export class AppService {
   async checkEnvironment(): Promise<GitEnvStatus> {
     const resolved = await this.runner.resolveExecutable(this.configuredGit);
     if (!resolved.available) {
-      this.gitEnv = {
-        available: false,
-        version: null,
-        executable: resolved.executable,
-        meetsMinimum: false,
-        minVersion: MIN_GIT_VERSION,
-        message: '未检测到本机 Git。请安装 Git for Windows，并确认 git 已加入 PATH 环境变量。',
-        solution: '安装 Git 后重新打开本应用；如果已安装，请检查系统环境变量 PATH 中是否包含 Git 的 cmd 目录，然后点击“重新检测”。',
-      };
+      this.gitEnv = evaluateGitEnvironment({ available: false, version: null, executable: resolved.executable });
       return this.gitEnv;
     }
     const probe = await this.runner.run(['--version'], { timeoutMs: 8_000 });
-    const version = parseVersion(probe.stdout) ?? parseVersion(probe.stderr);
-    if (!version) {
-      this.gitEnv = {
-        available: true,
-        version: null,
-        executable: resolved.executable,
-        meetsMinimum: false,
-        minVersion: MIN_GIT_VERSION,
-        message: '已找到 Git，但无法读取它的版本号。',
-        solution: '请在终端执行 git --version 检查安装是否完整，或重新安装 Git 后重试。',
-      };
-      return this.gitEnv;
-    }
-    const meetsMinimum = compareVersions(version, MIN_GIT_VERSION) >= 0;
-    this.gitEnv = {
-      available: true,
-      version,
-      executable: resolved.executable,
-      meetsMinimum,
-      minVersion: MIN_GIT_VERSION,
-      ...(meetsMinimum
-        ? {}
-        : {
-            message: `检测到 Git ${version}，但当前功能至少需要 Git ${MIN_GIT_VERSION}。`,
-            solution: '请升级 Git 后点击“重新检测”。',
-          }),
-    };
+    const version = parseGitVersion(probe.stdout) ?? parseGitVersion(probe.stderr);
+    this.gitEnv = evaluateGitEnvironment({ available: true, version, executable: resolved.executable });
     return this.gitEnv;
   }
 
@@ -544,9 +266,9 @@ export class AppService {
     if (!this.gitEnv.meetsMinimum) {
       throw new AppError(
         'GIT_VERSION',
-        this.gitEnv.message || `Git 版本过低，至少需要 ${MIN_GIT_VERSION}。`,
+        this.gitEnv.message || `Git 版本过低，GitTree 至少需要 Git ${MIN_GIT_VERSION}。`,
         this.gitEnv.version ?? undefined,
-        this.gitEnv.solution || '请升级 Git 后重试。',
+        this.gitEnv.solution || `请升级 Git 到 ${MIN_GIT_VERSION} 或更高版本后重试。`,
       );
     }
   }
@@ -566,6 +288,7 @@ export class AppService {
       lastRepoId: this.store.lastRepoId,
       platform: process.platform,
       dataDir: this.dataDir,
+      dataWarning: this.store.loadWarning ?? undefined,
     };
   }
 
@@ -741,16 +464,14 @@ export class AppService {
   async refreshAll(): Promise<RepositoryInfo[]> {
     this.ensureGit();
     const ids = this.store.repositories.map((repo) => repo.id);
-    const results = await Promise.all(
-      ids.map(async (id) => {
-        try {
-          return await this.refreshRepository(id);
-        } catch (error) {
-          const stored = this.ensureStoredRepository(id);
-          return this.placeholderRepository(stored, true, toAppError(error));
-        }
-      }),
-    );
+    const results = await mapWithConcurrency(ids, REPOSITORY_REFRESH_CONCURRENCY, async (id) => {
+      try {
+        return await this.refreshRepository(id);
+      } catch (error) {
+        const stored = this.ensureStoredRepository(id);
+        return this.placeholderRepository(stored, true, toAppError(error));
+      }
+    });
     return results;
   }
 
@@ -838,8 +559,8 @@ export class AppService {
       ? new Set(localRefsResult.stdout.split(/\r?\n/).map((line) => line.trim()).filter(Boolean))
       : null;
 
-    const worktrees = await Promise.all(
-      rawWorktrees.map((raw) => this.buildWorktreeInfo(raw, base, signal, localRefs)),
+    const worktrees = await mapWithConcurrency(rawWorktrees, WORKTREE_SCAN_CONCURRENCY, (raw) =>
+      this.buildWorktreeInfo(raw, base, signal, localRefs),
     );
     const main = worktrees.find((item) => item.isMain);
     const currentBranch = main?.branch ?? worktrees.find((item) => item.branch)?.branch ?? null;
@@ -1384,69 +1105,12 @@ export class AppService {
       }
     }
 
-    const local: BranchInfo[] = [];
-    const remote: BranchInfo[] = [];
-    const seen = new Set<string>();
-    for (const line of refsResult.stdout.split(/\r?\n/)) {
-      if (!line.trim()) continue;
-      const fields = line.split('\0');
-      if (fields.length < 10) continue;
-      const [fullName, hash, shortHash, date, author, subject, upstreamRaw, trackRaw, headMark, symref] = fields;
-      if (fullName.startsWith('refs/remotes/')) {
-        const name = fullName.slice('refs/remotes/'.length);
-        if (!name || symref) continue;
-        if (seen.has(fullName)) continue;
-        seen.add(fullName);
-        const { ahead, behind } = parseTrack(trackRaw);
-        remote.push({
-          name,
-          fullName,
-          type: 'remote',
-          commit: { hash, shortHash, date, author, subject },
-          upstream: upstreamRaw || null,
-          ahead,
-          behind,
-          merged: null,
-          usedBy: null,
-          isHead: false,
-          isRemoteDefault: false,
-        });
-        continue;
-      }
-      if (!fullName.startsWith('refs/heads/')) continue;
-      const name = fullName.slice('refs/heads/'.length);
-      if (!name || seen.has(fullName)) continue;
-      seen.add(fullName);
-      const rawUsage = usage.get(name);
-      const { ahead, behind } = parseTrack(trackRaw);
-      local.push({
-        name,
-        fullName,
-        type: 'local',
-        commit: { hash, shortHash, date, author, subject },
-        upstream: upstreamRaw || null,
-        ahead,
-        behind,
-        merged: mergedKnown ? mergedSet.has(fullName) : null,
-        usedBy: rawUsage
-          ? {
-              worktreeId: createHash('sha1')
-                .update(`${repo.id}|${process.platform === 'win32' ? rawUsage.path.toLowerCase() : rawUsage.path}`)
-                .digest('hex')
-                .slice(0, 16),
-              worktreeName: path.basename(rawUsage.path) || rawUsage.path,
-              path: rawUsage.path,
-              isMain: rawUsage.isMain,
-              missing: !fs.existsSync(rawUsage.path),
-            }
-          : null,
-        isHead: headMark === '*',
-        isRemoteDefault: false,
-      });
-    }
-
-    local.sort((a, b) => a.name.localeCompare(b.name));
-    remote.sort((a, b) => a.name.localeCompare(b.name));
+    const { local, remote } = parseBranchRefs(refsResult.stdout, {
+      repoId: repo.id,
+      usage,
+      mergedKnown,
+      mergedSet,
+    });
     return {
       local,
       remote,
@@ -1827,12 +1491,6 @@ export class AppService {
 /* -------------------------------------------------------------------------- */
 /* Small free functions                                                       */
 /* -------------------------------------------------------------------------- */
-
-function parseTrack(track: string): { ahead: number; behind: number } {
-  const match = track.match(/ahead\s+(\d+)/);
-  const behindMatch = track.match(/behind\s+(\d+)/);
-  return { ahead: match ? Number(match[1]) : 0, behind: behindMatch ? Number(behindMatch[1]) : 0 };
-}
 
 function isAbort(result: GitResult, signal?: AbortSignal): boolean {
   return result.aborted || Boolean(signal?.aborted);

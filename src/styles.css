@@ -299,6 +299,17 @@ kbd {
   }
 }
 
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001s !important;
+    animation-delay: 0s !important;
+    transition-duration: 0.001s !important;
+    scroll-behavior: auto !important;
+  }
+}
+
 /* ==========================================================================
    Tone helpers
    ========================================================================== */
@@ -1381,6 +1392,56 @@ kbd {
 .git-banner-text span {
   font-size: 11.5px;
   color: var(--text-2);
+}
+
+.data-warning-banner {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  margin: 14px 28px 0;
+  padding: 11px 12px;
+  border-radius: 12px;
+  border: 1px solid color-mix(in srgb, var(--tone-amber) 35%, var(--border));
+  background: var(--tone-amber-bg);
+  flex-shrink: 0;
+}
+
+.data-warning-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--tone-amber) 16%, transparent);
+  color: var(--tone-amber);
+  flex-shrink: 0;
+}
+
+.data-warning-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1;
+  min-width: 0;
+}
+
+.data-warning-text strong {
+  font-size: 12.5px;
+  font-weight: 680;
+  color: var(--text);
+}
+
+.data-warning-text span {
+  font-size: 11.5px;
+  color: var(--text-2);
+  line-height: 1.55;
+  word-break: break-word;
+}
+
+.data-warning-banner .icon-btn {
+  flex-shrink: 0;
+  margin-top: -2px;
 }
 
 /* ==========================================================================

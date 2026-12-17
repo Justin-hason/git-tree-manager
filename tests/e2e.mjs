@@ -10,25 +10,31 @@ function shotPath(name) {
   return path.join(screenshotsDir, `${String(shotCounter.value).padStart(2, '0')}-${name}.png`);
 }
 
-const NO_ANIMATION_CSS = `*, *::before, *::after { animation-duration: 0.001s !important; animation-delay: 0s !important; transition-duration: 0.001s !important; scroll-behavior: auto !important; }`;
-
 async function launchApp(dataDir) {
+  const env = { ...process.env, GIT_TREE_DATA_DIR: dataDir, ELECTRON_DISABLE_SECURITY_WARNINGS: 'true' };
+  delete env.ELECTRON_RUN_AS_NODE;
   const app = await electron.launch({
     args: ['.'],
     cwd: projectRoot,
-    env: { ...process.env, GIT_TREE_DATA_DIR: dataDir, ELECTRON_DISABLE_SECURITY_WARNINGS: 'true' },
+    env,
     timeout: 60_000,
   });
-  const page = await app.firstWindow({ timeout: 45_000 });
-  const consoleErrors = [];
-  const pageErrors = [];
-  page.on('console', (message) => {
-    if (message.type() === 'error') consoleErrors.push(message.text());
-  });
-  page.on('pageerror', (error) => pageErrors.push(error.stack || error.message));
-  await page.waitForLoadState('domcontentloaded');
-  await page.addStyleTag({ content: NO_ANIMATION_CSS });
-  return { app, page, consoleErrors, pageErrors };
+  try {
+    const page = await app.firstWindow({ timeout: 45_000 });
+    const consoleErrors = [];
+    const pageErrors = [];
+    page.on('console', (message) => {
+      if (message.type() === 'error') consoleErrors.push(message.text());
+    });
+    page.on('pageerror', (error) => pageErrors.push(error.stack || error.message));
+    await page.waitForLoadState('domcontentloaded');
+    // production CSP rejects inline <style> injection, so use the media feature the app supports
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    return { app, page, consoleErrors, pageErrors };
+  } catch (error) {
+    await app.close().catch(() => undefined);
+    throw error;
+  }
 }
 
 async function waitEnabled(page, selector, timeout = 15_000) {
@@ -74,6 +80,15 @@ async function runWelcomeSmoke() {
   try {
     const { page } = session;
     await page.waitForSelector('.welcome', { timeout: 20_000 });
+    const csp = await page.locator('meta[http-equiv="Content-Security-Policy"]').getAttribute('content');
+    assert.ok(csp && csp.includes("default-src 'self'"), 'production CSP meta tag should exist');
+    assert.ok(csp.includes("script-src 'self'"));
+    assert.ok(csp.includes("style-src 'self'"));
+    assert.ok(csp.includes("connect-src 'none'"));
+    assert.ok(csp.includes("object-src 'none'"));
+    assert.ok(csp.includes("frame-src 'none'"));
+    assert.equal(csp.includes('unsafe-inline'), false, 'production CSP must not allow unsafe-inline');
+    assert.equal(csp.includes('unsafe-eval'), false, 'production CSP must not allow unsafe-eval');
     assert.match(await page.locator('.welcome h1').innerText(), /多个分支/);
     assert.equal(await page.getByTestId('welcome-add-repo').isEnabled(), true);
     await page.waitForTimeout(250);
@@ -84,7 +99,19 @@ async function runWelcomeSmoke() {
     await page.waitForFunction(() => document.documentElement.dataset.theme === 'dark');
     await page.waitForTimeout(900);
     await screenshot(page, 'settings-dark-frame');
+    assert.equal(session.consoleErrors.some((text) => /Content Security Policy/i.test(text)), false);
     assert.deepEqual(session.pageErrors, []);
+
+    // Main-frame navigation whitelist: arbitrary local files and remote pages must be blocked.
+    // This runs last because Playwright keeps waiting for a prevented main-frame navigation.
+    const trustedUrl = page.url();
+    for (const untrusted of ['file:///C:/Windows/win.ini', 'https://example.com/']) {
+      await page.evaluate((target) => {
+        window.location.href = target;
+      }, untrusted);
+      await page.waitForTimeout(350);
+      assert.equal(page.url(), trustedUrl, `navigation to ${untrusted} must be blocked`);
+    }
   } finally {
     await session.app.close();
   }
@@ -404,6 +431,7 @@ async function runMainFlow() {
     await page.waitForTimeout(150);
     await screenshot(page, 'settings-dark');
     assert.deepEqual(pageErrors, [], `page errors: ${pageErrors.join('\n')}`);
+    assert.equal(consoleErrors.some((text) => /Content Security Policy/i.test(text)), false, 'CSP should not block production resources');
     if (consoleErrors.length > 0) console.log('  console errors (first session):', consoleErrors);
   } finally {
     await first.app.close();

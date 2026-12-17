@@ -1,85 +1,29 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { AppSettings, OperationLog } from '../../src/shared/types';
+import {
+  CURRENT_SCHEMA_VERSION,
+  createDefaultSettings,
+  FutureSchemaError,
+  MAX_LOGS,
+  migrateState,
+  type PersistedState,
+  type StoredRepository,
+} from './migrations';
 
-export interface StoredRepository {
-  id: string;
-  path: string;
-  name: string;
-  addedAt: string;
-}
+export type { StoredRepository } from './migrations';
+export { createDefaultSettings } from './migrations';
 
-interface PersistedState {
-  version: 1;
-  repositories: StoredRepository[];
-  settings: AppSettings;
-  logs: OperationLog[];
-  lastRepoId: string | null;
-}
-
-const MAX_LOGS = 400;
-
-export function createDefaultSettings(worktreeRoot: string): AppSettings {
-  return {
-    worktreeRoot,
-    branchPrefix: 'feature/',
-    editorCommand: 'code',
-    terminalType: 'wt',
-    terminalCustomCommand: '',
-    theme: 'system',
-    refreshOnStartup: true,
-    autoRefresh: false,
-    autoLoadLastRepo: true,
-  };
-}
-
-function sanitizeSettings(input: Partial<AppSettings> | undefined, defaults: AppSettings): AppSettings {
-  const source = input ?? {};
-  const themes = new Set(['system', 'light', 'dark']);
-  const terminalTypes = new Set(['wt', 'powershell', 'cmd', 'git-bash', 'custom']);
-  return {
-    worktreeRoot: typeof source.worktreeRoot === 'string' ? source.worktreeRoot : defaults.worktreeRoot,
-    branchPrefix: typeof source.branchPrefix === 'string' ? source.branchPrefix : defaults.branchPrefix,
-    editorCommand: typeof source.editorCommand === 'string' ? source.editorCommand : defaults.editorCommand,
-    terminalType: terminalTypes.has(String(source.terminalType))
-      ? (source.terminalType as AppSettings['terminalType'])
-      : defaults.terminalType,
-    terminalCustomCommand:
-      typeof source.terminalCustomCommand === 'string' ? source.terminalCustomCommand : defaults.terminalCustomCommand,
-    theme: themes.has(String(source.theme)) ? (source.theme as AppSettings['theme']) : defaults.theme,
-    refreshOnStartup:
-      typeof source.refreshOnStartup === 'boolean' ? source.refreshOnStartup : defaults.refreshOnStartup,
-    autoRefresh: typeof source.autoRefresh === 'boolean' ? source.autoRefresh : defaults.autoRefresh,
-    autoLoadLastRepo:
-      typeof source.autoLoadLastRepo === 'boolean' ? source.autoLoadLastRepo : defaults.autoLoadLastRepo,
-  };
-}
-
-function sanitizeRepositories(input: unknown): StoredRepository[] {
-  if (!Array.isArray(input)) return [];
-  const result: StoredRepository[] = [];
-  for (const item of input) {
-    if (!item || typeof item !== 'object') continue;
-    const record = item as Record<string, unknown>;
-    if (typeof record.id !== 'string' || typeof record.path !== 'string' || typeof record.name !== 'string') continue;
-    result.push({
-      id: record.id,
-      path: record.path,
-      name: record.name,
-      addedAt: typeof record.addedAt === 'string' ? record.addedAt : new Date().toISOString(),
-    });
-  }
-  return result;
-}
-
-function sanitizeLogs(input: unknown): OperationLog[] {
-  if (!Array.isArray(input)) return [];
-  return input.filter((item): item is OperationLog => {
-    return Boolean(item && typeof item === 'object' && typeof (item as OperationLog).id === 'string');
-  }).slice(0, MAX_LOGS);
-}
-
-/** JSON-file persistence with serialized, atomic writes. */
+/**
+ * JSON-file persistence with serialized, atomic writes and schema-aware loading.
+ *
+ * Safety rules:
+ * - Legacy files are backed up (state.backup-v<old>-*.json) before they are rewritten.
+ * - Files from a newer schemaVersion, or files that fail migration/validation, are never
+ *   overwritten: the store enters a read-only protection mode for the session and keeps
+ *   the original state.json untouched.
+ * - Unparseable JSON is renamed to state.corrupt-*.json (never deleted) before starting fresh.
+ */
 export class Store {
   readonly dataDir: string;
   readonly statePath: string;
@@ -90,6 +34,11 @@ export class Store {
   logs: OperationLog[] = [];
   lastRepoId: string | null = null;
 
+  /** True when the original state.json must not be touched (future schema or failed migration). */
+  readOnly = false;
+  /** User-facing explanation shown by the renderer as a startup warning. */
+  loadWarning: string | null = null;
+
   private writeChain: Promise<void> = Promise.resolve();
 
   constructor(dataDir: string) {
@@ -99,54 +48,115 @@ export class Store {
     this.settings = { ...this.defaultSettings };
   }
 
+  private resetInMemoryState(): void {
+    this.repositories = [];
+    this.settings = { ...this.defaultSettings };
+    this.logs = [];
+    this.lastRepoId = null;
+  }
+
+  private serializeState(): string {
+    const snapshot: PersistedState = {
+      schemaVersion: CURRENT_SCHEMA_VERSION,
+      repositories: this.repositories,
+      settings: this.settings,
+      logs: this.logs,
+      lastRepoId: this.lastRepoId,
+    };
+    return JSON.stringify(snapshot, null, 2);
+  }
+
+  private async writeSnapshot(snapshot = this.serializeState()): Promise<void> {
+    await fs.promises.mkdir(this.dataDir, { recursive: true });
+    const tmp = `${this.statePath}.${process.pid}.tmp`;
+    await fs.promises.writeFile(tmp, snapshot, 'utf8');
+    await fs.promises.rename(tmp, this.statePath);
+  }
+
+  private async uniqueBackupPath(prefix: string): Promise<string> {
+    const stamp = Date.now();
+    let candidate = path.join(this.dataDir, `${prefix}-${stamp}.json`);
+    let counter = 1;
+    while (fs.existsSync(candidate)) {
+      candidate = path.join(this.dataDir, `${prefix}-${stamp}-${counter}.json`);
+      counter += 1;
+    }
+    return candidate;
+  }
+
   async load(): Promise<void> {
     await fs.promises.mkdir(this.dataDir, { recursive: true });
+    this.readOnly = false;
+    this.loadWarning = null;
+
     let raw: string;
     try {
       raw = await fs.promises.readFile(this.statePath, 'utf8');
     } catch {
+      return; // First launch: keep default in-memory state.
+    }
+
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(raw);
+    } catch {
+      // Preserve corrupt data for manual recovery instead of deleting or overwriting it.
+      try {
+        const corruptPath = await this.uniqueBackupPath('state.corrupt');
+        await fs.promises.rename(this.statePath, corruptPath);
+        this.resetInMemoryState();
+        this.loadWarning = `本地数据文件无法解析为 JSON，已原样保留为 ${path.basename(corruptPath)}，本次以默认状态启动。`;
+      } catch (error) {
+        // Renaming failed: keep the original file untouched and refuse to persist over it.
+        this.resetInMemoryState();
+        this.readOnly = true;
+        this.loadWarning = `本地数据文件损坏，且无法创建备份（${error instanceof Error ? error.message : String(error)}）。为保护原始文件，本次会话以只读保护模式运行。`;
+      }
       return;
     }
+
     try {
-      const parsed = JSON.parse(raw) as Partial<PersistedState>;
-      this.repositories = sanitizeRepositories(parsed.repositories);
-      this.settings = sanitizeSettings(parsed.settings, this.defaultSettings);
-      this.logs = sanitizeLogs(parsed.logs);
-      this.lastRepoId = typeof parsed.lastRepoId === 'string' ? parsed.lastRepoId : null;
-      if (this.lastRepoId && !this.repositories.some((repo) => repo.id === this.lastRepoId)) {
-        this.lastRepoId = null;
+      const outcome = migrateState(parsed, this.defaultSettings);
+
+      if (outcome.needsRewrite) {
+        // Copy the original bytes before any migration rewrite. If this fails, nothing is written.
+        const backupPath = await this.uniqueBackupPath(`state.backup-v${outcome.fromVersion}`);
+        await fs.promises.copyFile(this.statePath, backupPath, fs.constants.COPYFILE_EXCL);
       }
-    } catch {
-      // Preserve a corrupt state file for manual recovery rather than silently overwriting it.
-      const backup = path.join(this.dataDir, `state.corrupt-${Date.now()}.json`);
-      await fs.promises.rename(this.statePath, backup).catch(() => undefined);
-      this.repositories = [];
-      this.settings = { ...this.defaultSettings };
-      this.logs = [];
-      this.lastRepoId = null;
+
+      this.repositories = outcome.state.repositories;
+      this.settings = outcome.state.settings;
+      this.logs = outcome.state.logs;
+      this.lastRepoId = outcome.state.lastRepoId;
+
+      if (outcome.needsRewrite) {
+        try {
+          await this.writeSnapshot();
+        } catch (error) {
+          // The backup and original are still intact; continue with migrated in-memory data but stop writing.
+          this.readOnly = true;
+          this.loadWarning = `本地数据文件已读取并迁移，但写回新格式失败（${error instanceof Error ? error.message : String(error)}）。原始文件和备份保持不变，本次会话不再写入状态文件。`;
+        }
+      }
+    } catch (error) {
+      // Migration/validation failed. Do not modify or overwrite state.json.
+      this.resetInMemoryState();
+      this.readOnly = true;
+      if (error instanceof FutureSchemaError) {
+        this.loadWarning = `本地数据文件由更新版本的 GitTree 创建（schemaVersion ${error.schemaVersion}，当前最高支持 ${CURRENT_SCHEMA_VERSION}）。为避免覆盖原始数据，本次会话以只读保护模式运行，原文件保持不变：${this.statePath}`;
+      } else {
+        this.loadWarning = `本地数据文件无法迁移或结构不正确，原始文件保持不变：${this.statePath}。原因：${error instanceof Error ? error.message : String(error)}。本次会话以只读保护模式运行。`;
+      }
     }
   }
 
   persist(): Promise<void> {
-    const snapshot = JSON.stringify(
-      {
-        version: 1,
-        repositories: this.repositories,
-        settings: this.settings,
-        logs: this.logs,
-        lastRepoId: this.lastRepoId,
-      } satisfies PersistedState,
-      null,
-      2,
-    );
+    // Protected mode: never overwrite an original file that could not be migrated safely.
+    if (this.readOnly) return Promise.resolve();
+    const snapshot = this.serializeState();
     this.writeChain = this.writeChain
       .catch(() => undefined)
-      .then(async () => {
-        await fs.promises.mkdir(this.dataDir, { recursive: true });
-        const tmp = `${this.statePath}.${process.pid}.tmp`;
-        await fs.promises.writeFile(tmp, snapshot, 'utf8');
-        await fs.promises.rename(tmp, this.statePath);
-      });
+      .then(() => this.writeSnapshot(snapshot));
     return this.writeChain;
   }
 

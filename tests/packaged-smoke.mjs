@@ -26,13 +26,18 @@ try {
   await page.waitForSelector('[data-testid="worktree-row-feature-checkout-flow"]', { timeout: 25_000 });
   const title = await page.title();
   assert.match(title, /GitTree/);
+  const csp = await page.locator('meta[http-equiv="Content-Security-Policy"]').getAttribute('content');
+  assert.match(csp ?? '', /script-src 'self'/);
+  assert.match(csp ?? '', /connect-src 'none'/);
+  assert.equal((csp ?? '').includes('unsafe-inline'), false, 'packaged build must use the strict production CSP');
   assert.ok((await page.locator('.repo-item').count()) === 2);
-  assert.ok((await page.locator('.wt-row').count()) >= 5);
+  const worktreeCount = await page.locator('.wt-row').count();
+  assert.ok(worktreeCount >= 5);
   await page.getByTestId('nav-branches').click();
   await page.waitForSelector('[data-testid="branch-row-main"]', { timeout: 15_000 });
   assert.ok((await page.locator('.branch-row').count()) >= 5);
   await page.screenshot({ path: path.join(projectRoot, 'screenshots', 'packaged-app-branches.png') });
-  console.log(`Packaged smoke passed: title=${title}, worktrees=${await page.locator('.wt-row').count()}, errors=${errors.length}`);
+  console.log(`Packaged smoke passed: title=${title}, worktrees=${worktreeCount}, errors=${errors.length}, strictCsp=true`);
   assert.deepEqual(errors, []);
 } finally {
   await app.close();

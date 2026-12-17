@@ -336,6 +336,7 @@ export default function App() {
   const [gitEnv, setGitEnv] = useState<GitEnvStatus | null>(null);
   const [platform, setPlatform] = useState('win32');
   const [dataDir, setDataDir] = useState('');
+  const [dataWarning, setDataWarning] = useState<string | null>(null);
 
   const [refreshing, setRefreshing] = useState<Set<string>>(new Set());
   const [busyLabel, setBusyLabel] = useState<string | null>(null);
@@ -436,6 +437,7 @@ export default function App() {
       setRepos(data.repositories);
       setPlatform(data.platform);
       setDataDir(data.dataDir);
+      setDataWarning(data.dataWarning ?? null);
       setStartupRefreshIds(
         data.gitEnv.available && data.gitEnv.meetsMinimum && data.settings.refreshOnStartup
           ? data.repositories.map((repo) => repo.id)
@@ -1203,6 +1205,21 @@ export default function App() {
               >
                 {recheckingEnv ? <Loader2 size={13} className="spin" /> : <RefreshCw size={13} />}
                 重新检测
+              </button>
+            </div>
+          ) : null}
+
+          {dataWarning ? (
+            <div className="data-warning-banner" role="alert" data-testid="data-warning">
+              <span className="data-warning-icon">
+                <AlertTriangle size={18} />
+              </span>
+              <div className="data-warning-text">
+                <strong>本地数据文件需要注意</strong>
+                <span>{dataWarning}</span>
+              </div>
+              <button type="button" className="icon-btn" onClick={() => setDataWarning(null)} aria-label="关闭数据警告" title="关闭提示">
+                <X size={16} />
               </button>
             </div>
           ) : null}

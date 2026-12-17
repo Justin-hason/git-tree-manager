@@ -2,20 +2,92 @@
 
 GitTree 是一款本地优先的 Windows 桌面应用，把 Git Worktree 的常用操作变成清晰、可预测的可视化步骤。每个分支可以拥有独立的工作目录，同时开发、互不打扰；所有版本控制操作仍然由本机 Git 完成，GitTree 只负责参数组织、状态展示、交互体验与安全检查。
 
+当前版本：**v1.0.1**（变更见 [CHANGELOG.md](CHANGELOG.md)）。
+
 ![工作区总览](screenshots/03-worktrees-light.png)
 
-## 快速开始
+## 下载与安装
 
-### 直接运行打包版本
+**最新版本下载地址：** [GitHub Releases](https://github.com/Justin-hason/git-tree-manager/releases/latest)（全部版本见 [Releases 列表](https://github.com/Justin-hason/git-tree-manager/releases)）
 
-打开 [release/GitTree-win32-x64](release/GitTree-win32-x64) 文件夹，双击 `GitTree.exe` 即可。
+每个正式版本的 Release 页面提供两个附件：
 
-- 运行环境：Windows 10 / 11 x64，已安装 Git for Windows **2.17 或更高版本**，并且 `git` 在 PATH 中（找不到时 GitTree 也会尝试常见的 Git 安装目录）。
-- 整个 `GitTree-win32-x64` 文件夹需要放在当前用户有写入权限的位置，不要只复制 exe 文件。
-- 首次启动后，设置、日志、默认 Worktree 与浏览器配置保存在 exe 同级的 `data` 文件夹中。可通过环境变量 `GIT_TREE_DATA_DIR` 指定其他数据目录。
-- 应用不需要账号、服务器、联网或任何外部 API。远程分支信息完全来自仓库中已有的远程跟踪引用（例如最近一次 `git fetch` 的结果）；GitTree 本身不会自动访问远程仓库。
+- `GitTree-<版本号>-win32-x64.zip`：Windows x64 便携版压缩包
+- `GitTree-<版本号>-win32-x64.zip.sha256`：压缩包的 SHA256 校验值
 
-> 代码签名：当前为本地构建的便携版，未使用商业代码签名证书。Windows 首次运行时可能显示 SmartScreen 提示，选择“更多信息 → 仍要运行”即可。
+如果 Release 页面暂时没有可用版本，可以按下方“从源码运行”在本地构建；`npm run package` 会在 `release/GitTree-win32-x64` 生成本地便携版（该目录不提交到仓库）。
+
+### 系统要求
+
+- Windows 10 或 Windows 11，x64
+- **Git for Windows 2.36.0 或更高版本**，并且 `git` 已加入 PATH（找不到时 GitTree 也会探测常见的 Git 安装目录）
+- 解压目录需要当前用户有写入权限
+
+> 为什么最低版本是 2.36.0？GitTree 使用 `git worktree list --porcelain -z` 读取工作区，`-z` 参数从 Git 2.36.0 才开始提供。检测到更低版本时，应用会显示当前版本与最低要求，并阻止仓库扫描和 Worktree 操作，而不会执行后给出笼统的 Git 报错。
+
+### 安装和启动
+
+1. 从 [Releases](https://github.com/Justin-hason/git-tree-manager/releases/latest) 下载 `GitTree-<版本号>-win32-x64.zip` 和对应的 `.sha256` 文件（可选：先做下方校验）。
+2. 把 zip 解压到当前用户有写入权限的目录，例如 `D:\Tools\GitTree\`。请保留整个解压后的文件夹，不要只复制 `GitTree.exe`。
+3. 在终端执行 `git --version`，确认版本不低于 `2.36.0`。
+4. 双击 `GitTree.exe`。
+5. 首次使用点击“添加本地仓库”，选择已有 Git 仓库目录，然后即可创建工作区。
+
+### 数据存储位置
+
+首次启动后，设置、日志、默认 Worktree 与 Electron 配置都保存在 **`GitTree.exe` 同级的 `data` 文件夹**：
+
+```text
+GitTree-win32-x64/
+├─ GitTree.exe
+└─ data/
+   ├─ state.json            # 仓库列表、设置、操作日志（带 schemaVersion）
+   ├─ worktrees/            # 默认的 Worktree 存储目录（可在设置中修改）
+   ├─ electron-profile/     # Electron/Chromium 界面配置与缓存
+   ├─ state.backup-v*.json  # 旧格式数据迁移前自动保留的备份
+   └─ state.corrupt-*.json  # 无法解析的数据文件（原样保留）
+```
+
+可以用环境变量 `GIT_TREE_DATA_DIR` 指定其他数据目录；`GIT_TREE_GIT` 可指定 `git.exe` 的完整路径。应用不需要账号、服务器、联网或任何外部服务；远程分支信息完全来自仓库中已有的远程跟踪引用（例如最近一次 `git fetch` 的结果），GitTree 本身不会自动访问远程仓库。
+
+### 校验 SHA256
+
+在 PowerShell 中进入下载目录后执行：
+
+```powershell
+$zip = "GitTree-1.0.1-win32-x64.zip"
+$actual = (Get-FileHash -Path $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+$expected = ((Get-Content "$zip.sha256" -Raw).Trim() -split '\s+')[0].ToLowerInvariant()
+"下载文件: $actual"
+"发布校验: $expected"
+if ($actual -eq $expected) { "SHA256 校验通过" } else { "SHA256 不匹配，请重新下载" }
+```
+
+### 常见问题
+
+**Q：启动后提示“检测到 Git 2.x，但 GitTree 至少需要 Git 2.36.0”？**
+升级 Git for Windows 到 2.36.0 或更高版本，重新打开终端（或注销后重新登录）使 PATH 生效，然后在应用里点击“重新检测”。版本不足期间无法扫描仓库或执行 Worktree 操作，这是预期行为。
+
+**Q：Windows 首次运行出现 SmartScreen 提示？**
+当前构建未使用商业代码签名证书。确认文件来源和 SHA256 无误后，点击“更多信息 → 仍要运行”。如果你不能确认来源，请不要运行。
+
+**Q：提示“找不到编辑器程序 code”或终端没有打开？**
+进入“设置 → 编辑器与终端”，把编辑器命令改成 `Code.exe` 的完整路径（通常在 `%LOCALAPPDATA%\Programs\Microsoft VS Code\Code.exe`），或改用 Windows Terminal / PowerShell / cmd / Git Bash。使用自定义终端或编辑器时，请确认路径指向实际存在的可执行文件。
+
+**Q：为什么某些操作被禁止？**
+有未提交修改的工作区不能直接删除或切换分支；被 Worktree 使用的分支不能删除；已合并状态未确认的分支需要使用高级强制删除；主工作区不能删除。这些限制用于避免不可恢复的数据丢失，具体原因会显示在对话框里。
+
+**Q：为什么远程分支列表不是最新的？**
+GitTree 不执行 fetch/pull/push。请先在终端或 IDE 中运行 `git fetch`，再回到分支管理页面点击“刷新”。
+
+**Q：提示“只读保护模式”或出现数据警告？**
+这表示 `data\state.json` 来自更新版本的 GitTree，或无法自动迁移/校验。应用**不会覆盖原始文件**，而是以只读保护模式启动；请保留该文件并升级到对应版本，或手动备份后再处理。无法解析的 JSON 会被原样重命名为 `state.corrupt-<时间>.json`。
+
+**Q：为什么仓库里明明有分支，却看不到附属工作区？**
+该分支可能尚未创建 Worktree；只有主工作区时，页面会显示“还没有附属工作区”的引导，点击“创建工作区”即可。
+
+**Q：是否支持 Linux 或 macOS？**
+当前只提供 Windows x64 便携构建。代码中有基础的跨平台路径与终端分支，但尚未在 macOS/Linux 上验证或发布。
 
 ### 从源码运行
 
@@ -33,6 +105,8 @@ npm run dev
 ```
 
 > 本机环境若设置了 `ELECTRON_RUN_AS_NODE=1`，请使用 `npm start` / `npm run dev`（脚本会自动清除该变量）。直接运行 `npx electron .` 时请先移除它。
+
+本地生成便携版：`npm run package` → 输出到 `release/GitTree-win32-x64`。
 
 ## 界面预览
 
@@ -107,18 +181,23 @@ npm run dev
 - 启动时刷新所有仓库状态、当前仓库每 20 秒自动刷新、启动时恢复上次使用的仓库。
 - 所有更改自动保存（约 0.55 秒防抖），保存状态实时显示；可一键恢复默认设置（不影响仓库与日志）。
 
-## 安全设计
+## 安全与可靠性设计
 
-GitTree 的目标是“让 Worktree 操作可视化，但不重新实现 Git 本身”。围绕这个目标做了以下保护：
+GitTree 的目标是“让 Worktree 操作可视化，但不重新实现 Git 本身”。v1.0.1 在原有保护之上增加了主进程边界与数据可靠性措施：
 
 1. **不经过 shell**：所有 Git 命令通过 `execFile` 以参数数组方式直接调用，仓库路径、分支名等不会拼接进 shell 命令，从根源上避免命令注入。
 2. **参数校验**：对象 ID、路径、分支名称在进入 Git 前都会验证；分支名用 `git check-ref-format --branch` 校验，已存在/被占用的分支在预览阶段就会提示。
-3. **服务端二次检查**：渲染进程的检查只用于即时反馈；真正执行写操作时，后端（主进程）会重新检查未提交修改、分支占用、主工作区、锁定状态、目标目录等条件。
-4. **分支与工作区解耦**：删除 Worktree 的代码路径永远不会调用 `git branch -d/-D`；删除分支是单独的操作，且被 Worktree 使用的分支始终不可删除。
-5. **高风险操作双层确认**：强制删除 Worktree、强制删除未合并分支均需选择高级入口、勾选风险确认并输入对象名称；没有为危险操作设置快捷键。
-6. **进程隔离**：渲染进程启用 `contextIsolation`、`sandbox`，关闭 `nodeIntegration`；仅通过受限的 preload API 与主进程通信；禁止新窗口和任意外部导航。
-7. **失效记录单独清理**：`git worktree prune` 只会在用户确认后执行，界面展示受影响路径并说明不会删除实际文件或分支。
-8. **错误可读化**：Git 的英文报错会映射为中文原因 + 解决建议，同时保留原始输出到日志详情；超时、Git 缺失、权限不足、外部程序启动失败均有单独提示。
+3. **IPC 来源校验**：`electron/main.ts` 的单一 `handle()` 入口验证每次调用的发送者必须是 GitTree 主窗口的主 Frame；其它 WebContents 或子 Frame 的请求一律被拒绝（`UNTRUSTED_IPC`）。
+4. **IPC 运行时参数校验**：所有带参数的通道都在统一入口通过 Zod 校验参数个数、类型、必填字段与对象键集合；未知通道、`force: "true"`、数字型 ID、多传参数等都会在进入业务代码前返回 `INVALID_IPC_ARGS`，不做隐式字符串转换。
+5. **生产环境 CSP**：构建产物注入 `default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'none'; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'` 等内容安全策略；开发模式单独允许本地 Vite HMR WebSocket 与 React Refresh 前导脚本，开发放宽项不会进入生产包。
+6. **主窗口导航白名单**：生产环境只允许加载打包后的 `dist/index.html` 本身；开发环境解析 URL 后比较协议、主机与端口，不再使用可被绕过的字符串前缀判断。新窗口与 `<webview>` 均被禁止。
+7. **受控并发**：单仓库刷新时最多同时构建 4 个 Worktree 的状态；`refreshAll()` 最多同时刷新 2 个仓库；单个 Worktree 内的 `status` 与 `log` 仍并行执行。同一仓库的并发刷新复用现有任务，变更后的刷新会先取消旧扫描。
+8. **服务端二次检查**：渲染进程的检查只用于即时反馈；真正执行写操作时，后端（主进程）会重新检查未提交修改、分支占用、主工作区、锁定状态、目标目录等条件。
+9. **分支与工作区解耦**：删除 Worktree 的代码路径永远不会调用 `git branch -d/-D`；删除分支是单独的操作，且被 Worktree 使用的分支始终不可删除。
+10. **高风险操作双层确认**：强制删除 Worktree、强制删除未合并分支均需选择高级入口、勾选风险确认并输入对象名称；没有为危险操作设置快捷键。
+11. **进程隔离**：渲染进程启用 `contextIsolation`、`sandbox`，关闭 `nodeIntegration`；仅通过受限的 preload API 与主进程通信。
+12. **数据文件迁移与只读保护**：`state.json` 使用 `schemaVersion`；旧格式先备份再迁移，未知的未来版本或迁移失败时保持原始文件不变并进入只读保护模式；损坏数据原样保留；默认设置只补齐缺失字段，不覆盖已有有效值。
+13. **错误可读化**：Git 的英文报错会映射为中文原因 + 解决建议，同时保留原始输出到日志详情；超时、Git 缺失、版本过低、权限不足、外部程序启动失败均有单独提示。
 
 ## 快捷键
 
@@ -133,38 +212,44 @@ GitTree 的目标是“让 Worktree 操作可视化，但不重新实现 Git 本
 
 单击工作区行可打开详情；双击工作区行可直接打开所在文件夹。危险操作（删除、强制删除、清空日志、移除仓库）没有快捷键。
 
-## 本地数据
+## 本地数据与版本迁移
 
-- 打包版默认数据目录：`<GitTree.exe 所在目录>/data`
-  - `state.json`：仓库列表、设置、操作日志与上次使用的仓库。
-  - `worktrees/`：默认 Worktree 存储目录（可在设置中修改）。
-  - `electron-profile/`：Chromium/Electron 的界面配置与缓存。
-- 开发模式下默认数据目录为 `<项目根>/.runtime`；测试使用 `<项目根>/.runtime/e2e`。
-- 可通过环境变量覆盖：
-  - `GIT_TREE_DATA_DIR`：应用数据目录。
-  - `GIT_TREE_GIT`：指定 `git.exe` 的路径（默认先使用 PATH 中的 `git`，再搜索常见安装位置）。
-- 配置文件损坏时，原文件会被重命名为 `state.corrupt-<timestamp>.json` 保留，应用会以默认状态启动。
+- 数据格式当前为 `schemaVersion: 1`。首次启动 v1.0.1 时会识别旧版 `{ "version": 1 }`，把原文件复制为 `state.backup-v1-<时间戳>.json` 后重写为 `schemaVersion` 格式；已有的仓库、设置和日志都会保留，仅补齐缺失的设置字段。
+- **未来版本保护**：如果 `state.json` 的 `schemaVersion` 高于当前应用支持的版本，应用不会将其当作空数据覆盖，也不会改写它；原文件保持不动，本次会话进入只读保护模式，并在界面顶部显示提示。
+- **迁移失败保护**：结构不合法、迁移步骤缺失等情况同样不会改写原始文件；应用以默认内存状态启动、禁止写回磁盘，并显示警告。
+- **损坏文件**：无法解析为 JSON 的文件会被重命名为 `state.corrupt-<时间戳>.json` 保留，之后才以默认状态启动。
+- 由于存在只读保护模式，遇到顶部“本地数据文件需要注意”提示时，请先保留现场（不要手动删除或覆盖 `state.json`），再升级/修复或手动备份。
+
+开发模式默认数据目录为 `<项目根>/.runtime`；测试使用 `<项目根>/.runtime/e2e`。后端测试夹具创建在项目目录之外的临时同级目录中，并在结束后清理，避免被项目自身的 `.git` 识别为仓库。
 
 ## 项目结构
 
 ```text
 electron/
-  main.ts                 主进程：窗口、原生对话框、IPC 路由、便携数据目录
+  main.ts                 主进程：窗口、原生对话框、IPC 统一入口/来源校验、导航白名单
   preload.ts              contextBridge 暴露的受限 API
   backend/
-    service.ts            仓库/Worktree/分支/日志/设置的核心业务与安全校验
-    git-runner.ts         shell-free 的 Git 执行器（超时、取消、输出捕获）
-    store.ts              本地 JSON 持久化（原子写入、损坏恢复、日志上限）
+    service.ts            AppService：组合 Git 操作、日志、设置与安全校验
+    worktree-parser.ts    porcelain v2 状态与 worktree 记录解析（纯函数）
+    branch-parser.ts      分支引用、合并与占用信息解析（纯函数）
+    git-capabilities.ts   Git 版本解析与最低版本判断（2.36.0）
+    path-utils.ts         路径规范化与目录名校验
+    concurrency.ts        mapWithConcurrency 固定上限并发执行器
+    ipc-schemas.ts        每个 IPC 通道的 Zod 参数校验与统一解析
+    ipc-security.ts       IPC Frame 校验、导航白名单判断
+    migrations.ts         state.json 的 schemaVersion 检测、迁移与校验
+    store.ts              本地 JSON 持久化（原子写入、备份、只读保护、日志上限）
     errors.ts             结构化错误
+    git-runner.ts         shell-free 的 Git 执行器（超时、取消、输出捕获）
     launcher.ts           外部编辑器与终端的启动
 src/
   App.tsx                 应用状态、侧边栏、顶栏、状态栏、快捷键与弹窗编排
   components/             工作区、详情、创建/删除/切换分支、分支管理、日志、设置等界面
   lib/                    类型安全的 IPC 封装、格式化工具
-  shared/types.ts         主进程 / preload / 渲染进程共享的类型
-  styles.css              浅色 / 深色主题与响应式布局
+  shared/types.ts         主进程 / preload / 渲染进程共享的类型（含 MIN_GIT_VERSION）
+  styles.css              浅色 / 深色主题、响应式布局与减少动效支持
 tests/
-  backend.test.ts         后端集成测试（真实 Git 仓库）
+  backend.test.ts         后端/安全/迁移集成测试（真实 Git 仓库 + 纯函数测试）
   e2e.mjs                 Playwright 驱动真实 Electron 的端到端测试与截图
   e2e-fixture.mjs         两个仓库、六个 Worktree 的演示夹具
   packaged-smoke.mjs      打包后 exe 的冒烟验证
@@ -173,25 +258,52 @@ scripts/
   dev.mjs / start.mjs     开发与启动脚本
   package.mjs             @electron/packager 便携版打包
   render-icon.cjs         用 Electron 渲染多尺寸 icon.ico
+.github/workflows/
+  ci.yml                  每次 Push / PR 的 Windows 验证
+  release.yml             v* 标签触发的 zip + SHA256 + GitHub Release 发布
 ```
 
 ## 测试与构建
 
 ```powershell
 npm run typecheck      # TypeScript 严格检查
-npm test               # 18 项后端集成测试（真实 Git，使用项目内 .runtime 夹具）
-npm run build          # 构建渲染层与主进程
-npm run test:e2e       # 重新构建并用 Playwright 驱动真实 Electron 完成完整交互流程 + 截图
+npm test               # 29 项后端/安全/迁移测试
+npm run build          # 构建渲染层与主进程（生产 HTML 会注入 CSP）
+npm run test:e2e       # 重新构建并用 Playwright 驱动真实 Electron + 截图
 npm run package        # 生成 release/GitTree-win32-x64 便携版
+npm run test:packaged  # 冒烟测试打包后的 exe（需先运行 test:e2e 生成夹具）
 ```
 
 当前验证结果：
 
-- 后端测试：18 项全部通过（环境检测、仓库导入与重定位、预览冲突、三类 Worktree 创建、状态分类、分支列表/合并/占用/跟踪、查询取消、分支切换、未提交修改保护、强制删除、锁定、目录缺失与 prune、分支创建/重命名/跟踪/删除保护、外部删除分支检测、设置持久化与恢复默认、移除仓库不删除文件）。
+- 后端与加固测试：**29 项全部通过**
+  - 环境检测、Git 2.36.0 最低版本判断及 `GIT_VERSION` 阻止逻辑
+  - 仓库导入、重定位、移除不删除文件
+  - 预览冲突、三类 Worktree 创建、状态解析、分支列表/合并/占用/跟踪、查询取消、分支切换
+  - 未提交修改保护、强制删除、锁定、目录缺失与 prune、分支创建/重命名/跟踪/删除保护、外部删除分支检测
+  - 同仓库并发刷新复用、30 个任务的 4 并发上限、`refreshAll` 的 2 仓库并发上限
+  - IPC 参数校验（类型、参数个数、多余字段、未转换的布尔值/数字）、未知通道拒绝
+  - 导航白名单（生产入口精确匹配、开发同源匹配、前缀欺骗与非法 URL）
+  - porcelain 解析、旧版 JSON 迁移与备份、当前版本不改写、未来版本/迁移失败只读保护、损坏 JSON 保留
+  - 设置持久化与恢复默认
 - 端到端测试：覆盖首次欢迎页、工作区列表与统计、右键菜单、详情面板、复制到剪贴板、深浅主题、列表/卡片视图、紧凑窗口（≈1120×760）无横向溢出、创建 Worktree 及目录冲突、未提交修改删除拦截与强制删除二次确认、失效记录清理、安全工作区分支切换、Notes API 空附属状态、分支创建/重命名/删除/未合并保护、远程分支、日志、设置自动保存、重启后恢复与恢复默认；所有截图位于 `screenshots/`。
-- 打包冒烟：`tests/packaged-smoke.mjs` 验证打包后的 `GitTree.exe` 能启动、读取本地数据并展示工作区与分支。
+- 打包与冒烟：本地及 CI 均使用同一份打包脚本；`GitTree-1.0.1-win32-x64.zip`、SHA256 与 GitHub Release 由 Release 工作流自动生成并上传。
 
-> `test:e2e` 与 `test:packaged` 依赖上一次端到端测试生成的 `.runtime/e2e` 数据夹具；单独执行打包冒烟测试前请先运行一次 `npm run test:e2e`。
+> `test:packaged` 依赖 `.runtime/e2e` 的数据夹具；单独执行前请先运行一次 `npm run test:e2e`。
+
+## CI 与发布流程
+
+- **CI（`.github/workflows/ci.yml`）**：每次推送到 `main` 或创建 Pull Request 时，在 `windows-latest` 上执行 `npm ci → npm run typecheck → npm test → npm run build → npm run test:e2e`，并上传 E2E 截图作为构建产物。CI 使用 Node.js 22（npm 10），以便 Electron 与 esbuild 的安装脚本在全新 Runner 上正常执行。
+- **Release（`.github/workflows/release.yml`）**：推送形如 `v1.0.1` 的标签时触发：
+  1. 校验标签版本与 `package.json` 的 `version` 一致；
+  2. 执行类型检查、后端测试、构建与 Electron E2E；
+  3. 打出 Windows x64 便携版并运行打包冒烟测试；
+  4. 压缩为 `GitTree-<version>-win32-x64.zip`，生成同名 `.sha256` 文件；
+  5. 用内置 `GITHUB_TOKEN` 创建 GitHub Release 并上传 zip 与 SHA256。
+
+发布新版本时只需：更新 `package.json` 版本号和 `CHANGELOG.md` → 提交 → 推送标签（例如 `git tag v1.0.1 && git push origin v1.0.1`）。不需要手动上传构建产物。工作流不会在普通 `main` 提交上创建 Release。
+
+> 维护提示：推送或修改 `.github/workflows` 下的文件需要 GitHub 凭据具备 `workflow` scope。如果 `git push` 提示缺少该权限，请先执行 `gh auth refresh -h github.com -s workflow`（或使用具有 `workflow` 权限的凭据），再推送工作流文件。
 
 ## 设计范围与已知边界
 
@@ -199,8 +311,10 @@ npm run package        # 生成 release/GitTree-win32-x64 便携版
 - **不主动联网**：应用不执行 fetch/pull/push；远程分支列表来自本地已有的远程跟踪引用。需要更新时先在终端或 IDE 中执行 `git fetch`，再点击刷新。
 - **删除 Worktree 使用 `git worktree remove`**，不会自行递归删除不认识的目录；失效目录的元数据清理使用 `git worktree prune`。强制删除丢弃的未提交修改无法由本应用恢复，因此入口与确认流程都经过刻意加长。
 - **UI 限制**：为使状态安全可预测，已被 Worktree 使用的分支在界面上不提供重命名/直接删除入口；切换分支与切换 Worktree 分支都要求工作区干净。
+- **分阶段拆分服务**：v1.0.1 已抽出纯解析器、路径工具、Git 能力检测、并发执行器、IPC 参数校验与迁移模块，`AppService` 对外接口保持不变；仓库/Worktree/分支业务服务的进一步拆分留待后续版本，避免一次性大重构引入回归。
 - **跨平台**：当前只提供 Windows x64 便携构建；代码中对 macOS/Linux 的终端启动与路径处理做了基础分支，但尚未在对应平台验证或打包。
 - **日志上限**：保留最近 400 条操作记录，超出后最旧记录自动移出。
+- **只读保护模式**：遇到未来版本或迁移失败的数据文件时，应用不会自动“修复”或覆盖原文件；需用户保留现场后手动处理或升级版本。
 
 ## 许可
 

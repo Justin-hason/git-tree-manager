@@ -1,9 +1,11 @@
-import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, shell } from 'electron';
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, shell, type IpcMainInvokeEvent } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import type { ApiResult, CreateWorktreeInput, DeleteWorktreeInput } from '../src/shared/types';
 import { AppError, serializeError } from './backend/errors';
+import { parseIpcArgs, IPC_ARG_PARSERS } from './backend/ipc-schemas';
+import { isTrustedIpcFrame, isTrustedNavigation } from './backend/ipc-security';
 import { openInEditor, openInTerminal } from './backend/launcher';
 import { AppService } from './backend/service';
 
@@ -27,10 +29,30 @@ const devServerUrl = process.env.VITE_DEV_SERVER_URL;
 let mainWindow: BrowserWindow | null = null;
 let service: AppService;
 
+/** Reject IPC that did not originate from the main frame of GitTree's own window. */
+function assertTrustedSender(event: IpcMainInvokeEvent): void {
+  const win = mainWindow;
+  const frame = event.senderFrame;
+  if (!win || win.isDestroyed()) {
+    throw new AppError('UNTRUSTED_IPC', '拒绝来自非主窗口的 IPC 请求。');
+  }
+  const mainFrame = win.webContents.mainFrame;
+  const sameWindow = event.sender === win.webContents;
+  const sameMainFrame = frame !== null && isTrustedIpcFrame(frame, mainFrame) && frame.top === frame;
+  if (!sameWindow || !sameMainFrame) {
+    throw new AppError('UNTRUSTED_IPC', '拒绝来自非主窗口的 IPC 请求。');
+  }
+}
+
 function registerIpc(): void {
   const handle = (channel: string, handler: (...args: any[]) => unknown) => {
-    ipcMain.handle(channel, async (_event, ...args: unknown[]): Promise<ApiResult<unknown>> => {
+    if (!Object.prototype.hasOwnProperty.call(IPC_ARG_PARSERS, channel)) {
+      throw new Error(`No IPC argument validator is registered for channel "${channel}"`);
+    }
+    ipcMain.handle(channel, async (event, ...rawArgs: unknown[]): Promise<ApiResult<unknown>> => {
       try {
+        assertTrustedSender(event);
+        const args = parseIpcArgs(channel, rawArgs);
         const data = await handler(...args);
         return { ok: true, data };
       } catch (error) {
@@ -39,11 +61,11 @@ function registerIpc(): void {
     });
   };
 
-  const directoryDefault = (candidate: unknown): string | undefined => {
-    return typeof candidate === 'string' && candidate.trim() && fs.existsSync(candidate) ? candidate : undefined;
+  const directoryDefault = (candidate?: string): string | undefined => {
+    return candidate && candidate.trim() && fs.existsSync(candidate) ? candidate : undefined;
   };
 
-  const pickDirectory = async (title: string, defaultPath?: unknown): Promise<string | null> => {
+  const pickDirectory = async (title: string, defaultPath?: string): Promise<string | null> => {
     const options: Electron.OpenDialogOptions = {
       title,
       properties: ['openDirectory'],
@@ -55,8 +77,8 @@ function registerIpc(): void {
     return result.canceled || result.filePaths.length === 0 ? null : result.filePaths[0];
   };
 
-  const requireDirectory = async (target: unknown): Promise<string> => {
-    if (typeof target !== 'string' || !target.trim()) throw new AppError('INVALID_PATH', '路径为空。');
+  const requireDirectory = async (target: string): Promise<string> => {
+    if (!target.trim()) throw new AppError('INVALID_PATH', '路径为空。');
     const resolved = path.resolve(target);
     let stat: fs.Stats;
     try {
@@ -81,29 +103,29 @@ function registerIpc(): void {
     if (!selected) return null;
     return service.addRepository(selected);
   });
-  handle('repo:add-path', (repoPath: unknown) => service.addRepository(String(repoPath ?? '')));
-  handle('repo:remove', (id: unknown) => service.removeRepository(String(id ?? '')));
-  handle('repo:relocate-dialog', async (id: unknown) => {
+  handle('repo:add-path', (repoPath: string) => service.addRepository(repoPath));
+  handle('repo:remove', (id: string) => service.removeRepository(id));
+  handle('repo:relocate-dialog', async (id: string) => {
     const selected = await pickDirectory('重新选择 Git 仓库目录');
     if (!selected) return null;
-    return service.relocateRepository(String(id ?? ''), selected);
+    return service.relocateRepository(id, selected);
   });
-  handle('repo:refresh', (id: unknown) => service.refreshRepository(String(id ?? '')));
+  handle('repo:refresh', (id: string) => service.refreshRepository(id));
   handle('repo:refresh-all', () => service.refreshAll());
   handle('repo:cancel-queries', () => service.cancelQueries());
-  handle('repo:set-last', (id: unknown) => service.setLastRepository(id === null ? null : String(id)));
+  handle('repo:set-last', (id: string | null) => service.setLastRepository(id));
 
   // ----------------------------- worktrees -----------------------------
   handle('worktree:preview', (input: CreateWorktreeInput) => service.previewWorktree(input));
   handle('worktree:create', (input: CreateWorktreeInput) => service.createWorktree(input));
   handle('worktree:remove', (input: DeleteWorktreeInput) => service.removeWorktree(input));
-  handle('worktree:prune', (repoId: unknown) => service.pruneWorktrees(String(repoId ?? '')));
+  handle('worktree:prune', (repoId: string) => service.pruneWorktrees(repoId));
   handle('worktree:switch-branch', (input: Parameters<AppService['switchWorktreeBranch']>[0]) =>
     service.switchWorktreeBranch(input),
   );
 
   // ----------------------------- branches ------------------------------
-  handle('branches:list', (repoId: unknown) => service.listBranches(String(repoId ?? '')));
+  handle('branches:list', (repoId: string) => service.listBranches(repoId));
   handle('branches:create', (input: Parameters<AppService['createBranch']>[0]) => service.createBranch(input));
   handle('branches:remove', (input: Parameters<AppService['deleteBranch']>[0]) => service.deleteBranch(input));
   handle('branches:rename', (input: Parameters<AppService['renameBranch']>[0]) => service.renameBranch(input));
@@ -118,10 +140,10 @@ function registerIpc(): void {
   handle('settings:reset', () => service.resetSettings());
 
   // ------------------------------ dialogs ------------------------------
-  handle('dialog:directory', (title: unknown, defaultPath: unknown) =>
+  handle('dialog:directory', (title?: string, defaultPath?: string) =>
     pickDirectory(typeof title === 'string' && title.trim() ? title : '选择文件夹', defaultPath),
   );
-  handle('dialog:file', async (title: unknown, defaultPath: unknown) => {
+  handle('dialog:file', async (title?: string, defaultPath?: string) => {
     const result = mainWindow
       ? await dialog.showOpenDialog(mainWindow, {
           title: typeof title === 'string' && title.trim() ? title : '选择程序',
@@ -144,7 +166,7 @@ function registerIpc(): void {
   });
 
   // ------------------------------ system -------------------------------
-  handle('system:open-folder', async (target: unknown) => {
+  handle('system:open-folder', async (target: string) => {
     const resolved = await requireDirectory(target);
     const error = await shell.openPath(resolved);
     if (error) {
@@ -152,25 +174,25 @@ function registerIpc(): void {
     }
     return true;
   });
-  handle('system:open-editor', async (target: unknown) => {
+  handle('system:open-editor', async (target: string) => {
     const resolved = await requireDirectory(target);
     const result = await openInEditor(resolved, service.store.settings.editorCommand);
     void result;
     return true;
   });
-  handle('system:open-terminal', async (target: unknown) => {
+  handle('system:open-terminal', async (target: string) => {
     const resolved = await requireDirectory(target);
     const result = await openInTerminal(resolved, service.store.settings, service.runner.executable);
     void result;
     return true;
   });
-  handle('system:copy', (text: unknown) => {
-    clipboard.writeText(typeof text === 'string' ? text : String(text ?? ''));
+  handle('system:copy', (text: string) => {
+    clipboard.writeText(text);
     return true;
   });
-  handle('system:join-path', (parent: unknown, child: unknown, platform: unknown) => {
+  handle('system:join-path', (parent: string, child: string, platform: string) => {
     const api = platform === 'win32' ? path.win32 : path.posix;
-    return api.join(String(parent ?? ''), String(child ?? ''));
+    return api.join(parent, child);
   });
 }
 
@@ -185,6 +207,12 @@ function buildMenu(): void {
 }
 
 function createWindow(): void {
+  const productionEntryPath = path.join(app.getAppPath(), 'dist', 'index.html');
+  const navigationOptions = {
+    devServerUrl,
+    productionEntryUrl: pathToFileURL(productionEntryPath).href,
+  };
+
   mainWindow = new BrowserWindow({
     width: 1440,
     height: 900,
@@ -207,10 +235,11 @@ function createWindow(): void {
   });
 
   mainWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
-  mainWindow.webContents.on('will-navigate', (event, url) => {
-    if (devServerUrl && url.startsWith(devServerUrl)) return;
-    if (!devServerUrl && url.startsWith('file:')) return;
+  mainWindow.webContents.on('will-attach-webview', (event) => {
     event.preventDefault();
+  });
+  mainWindow.webContents.on('will-navigate', (event, url) => {
+    if (!isTrustedNavigation(url, navigationOptions)) event.preventDefault();
   });
   mainWindow.webContents.on('before-input-event', (event, input) => {
     if (input.type === 'keyDown' && input.key === 'F12' && !input.control && !input.alt) {
@@ -222,7 +251,7 @@ function createWindow(): void {
   if (devServerUrl) {
     void mainWindow.loadURL(devServerUrl);
   } else {
-    void mainWindow.loadFile(path.join(app.getAppPath(), 'dist', 'index.html'));
+    void mainWindow.loadFile(productionEntryPath);
   }
 
   mainWindow.on('closed', () => {

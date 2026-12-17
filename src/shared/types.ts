@@ -240,6 +240,8 @@ export interface BootstrapData {
   lastRepoId: string | null;
   platform: string;
   dataDir: string;
+  /** Startup warning about state.json (corrupt, read-only protection, failed migration). */
+  dataWarning?: string;
 }
 
 export interface PruneResult {
@@ -307,4 +309,5 @@ export interface RendererApi {
   };
 }
 
-export const MIN_GIT_VERSION = '2.17.0';
+// `git worktree list --porcelain -z` (used for every worktree scan) requires Git 2.36.0.
+export const MIN_GIT_VERSION = '2.36.0';

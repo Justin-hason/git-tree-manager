@@ -1,15 +1,24 @@
-import assert from 'node:assert/strict';
+﻿import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import test, { after } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { AppService } from '../electron/backend/service';
+import { mapWithConcurrency } from '../electron/backend/concurrency';
 import { AppError } from '../electron/backend/errors';
-import type { BranchList, RepositoryInfo, WorktreeInfo } from '../src/shared/types';
+import { compareGitVersions, evaluateGitEnvironment, parseGitVersion } from '../electron/backend/git-capabilities';
+import { IPC_CHANNELS, parseIpcArgs } from '../electron/backend/ipc-schemas';
+import { isTrustedIpcFrame, isTrustedNavigation } from '../electron/backend/ipc-security';
+import { CURRENT_SCHEMA_VERSION, FutureSchemaError, migrateState } from '../electron/backend/migrations';
+import { AppService, REPOSITORY_REFRESH_CONCURRENCY, WORKTREE_SCAN_CONCURRENCY } from '../electron/backend/service';
+import { createDefaultSettings, Store, type StoredRepository } from '../electron/backend/store';
+import { parseStatusPorcelainV2, parseWorktreePorcelain } from '../electron/backend/worktree-parser';
+import { MIN_GIT_VERSION, type BranchList, type RepositoryInfo, type WorktreeInfo } from '../src/shared/types';
 
 const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const runRoot = path.join(projectRoot, '.runtime', `backend-test-${Date.now()}-${process.pid}`);
+// Keep the backend fixture outside the project's own Git worktree. Tests create plain directories
+// that must not be discovered as part of the GitTree source repository itself.
+const runRoot = fs.mkdtempSync(path.join(path.dirname(projectRoot), '.gittree-backend-test-'));
 
 function git(cwd: string, ...args: string[]): string {
   return execFileSync('git', ['-C', cwd, ...args], {
@@ -97,7 +106,38 @@ test('GitTree backend: repositories, worktrees, branches, safety and persistence
     assert.equal(service.gitEnv?.available, true);
     assert.equal(service.gitEnv?.meetsMinimum, true);
     assert.ok(service.gitEnv?.version);
+    assert.equal(MIN_GIT_VERSION, '2.36.0');
+    assert.equal(service.gitEnv?.minVersion, '2.36.0');
     assert.equal(service.cancelQueries(), 0);
+  });
+
+  await t.test('requires Git 2.36.0 and blocks older versions with an explicit GIT_VERSION error', async () => {
+    assert.equal(parseGitVersion('git version 2.36.0.windows.1'), '2.36.0');
+    assert.equal(parseGitVersion('git version 2.39.5'), '2.39.5');
+    assert.equal(compareGitVersions('2.35.99', '2.36.0') < 0, true);
+    assert.equal(evaluateGitEnvironment({ available: true, version: '2.36.0', executable: 'git' }).meetsMinimum, true);
+    assert.equal(evaluateGitEnvironment({ available: true, version: '2.37.1', executable: 'git' }).meetsMinimum, true);
+
+    const oldEnv = evaluateGitEnvironment({ available: true, version: '2.35.9', executable: 'git' });
+    assert.equal(oldEnv.meetsMinimum, false);
+    assert.match(oldEnv.message ?? '', /2\.35\.9/);
+    assert.match(oldEnv.message ?? '', /2\.36\.0/);
+    assert.match(oldEnv.solution ?? '', /2\.36\.0/);
+
+    const oldService = new AppService({ dataDir: path.join(runRoot, 'old-git') });
+    oldService.gitEnv = oldEnv;
+    await assert.rejects(oldService.addRepository(repoPath), (error: AppError) => {
+      assert.equal(error.code, 'GIT_VERSION');
+      assert.match(error.message, /2\.35\.9/);
+      assert.match(error.message, /2\.36\.0/);
+      assert.match(error.solution ?? '', /2\.36\.0/);
+      return true;
+    });
+    await assert.rejects(oldService.refreshRepository('repo-x'), expectCode('GIT_VERSION'));
+    await assert.rejects(oldService.listBranches('repo-x'), expectCode('GIT_VERSION'));
+    const missingEnv = evaluateGitEnvironment({ available: false, version: null, executable: 'git' });
+    assert.equal(missingEnv.available, false);
+    assert.match(missingEnv.message ?? '', /2\.36\.0/);
   });
 
   await t.test('adds a repository, rejects invalid and duplicate directories', async () => {
@@ -130,6 +170,26 @@ test('GitTree backend: repositories, worktrees, branches, safety and persistence
     assert.equal(logs[0].action, 'repo.add');
     assert.equal(logs[0].success, false);
     assert.ok(logs.some((log) => log.action === 'repo.add' && log.success));
+  });
+
+  await t.test('coalesces concurrent refreshes of the same repository', async () => {
+    const original = (service as unknown as { doRefresh: (...args: unknown[]) => Promise<RepositoryInfo> }).doRefresh.bind(service);
+    let calls = 0;
+    (service as unknown as { doRefresh: (...args: unknown[]) => Promise<RepositoryInfo> }).doRefresh = (...args: unknown[]) => {
+      calls += 1;
+      return original(...args);
+    };
+    try {
+      const results = await Promise.all([
+        service.refreshRepository(state.repoId),
+        service.refreshRepository(state.repoId),
+        service.refreshRepository(state.repoId),
+      ]);
+      assert.equal(calls, 1);
+      assert.equal(results.every((repo) => repo.id === state.repoId && repo.loaded), true);
+    } finally {
+      (service as unknown as { doRefresh: (...args: unknown[]) => Promise<RepositoryInfo> }).doRefresh = original;
+    }
   });
 
   await t.test('previews conflicts before creating a worktree', async () => {
@@ -558,9 +618,393 @@ test('GitTree backend: repositories, worktrees, branches, safety and persistence
   });
 });
 
+test('GitTree hardening: concurrency, IPC validation, navigation and state migrations', async (t) => {
+  await t.test('mapWithConcurrency bounds 30 tasks to 4 in-flight and preserves order', async () => {
+    assert.equal(WORKTREE_SCAN_CONCURRENCY, 4);
+    assert.equal(REPOSITORY_REFRESH_CONCURRENCY, 2);
+    const items = Array.from({ length: 30 }, (_, index) => index);
+    let active = 0;
+    let maxActive = 0;
+    const results = await mapWithConcurrency(items, 4, async (item, index) => {
+      active += 1;
+      maxActive = Math.max(maxActive, active);
+      await new Promise((resolve) => setTimeout(resolve, 3));
+      active -= 1;
+      return `${index}:${item}`;
+    });
+    assert.equal(results.length, 30);
+    assert.equal(results[0], '0:0');
+    assert.equal(results[29], '29:29');
+    assert.equal(maxActive, 4);
+    assert.deepEqual(await mapWithConcurrency([], 4, async () => { throw new Error('should not run'); }), []);
+
+    let started = 0;
+    await assert.rejects(
+      mapWithConcurrency([1, 2, 3, 4, 5, 6], 2, async (item) => {
+        started += 1;
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        if (item === 1) throw new Error('boom');
+        return item;
+      }),
+      /boom/,
+    );
+    assert.ok(started <= 3, `a failing worker should stop new work, started=${started}`);
+  });
+
+  await t.test('refreshAll limits multi-repository scanning to 2 concurrent tasks', async () => {
+    const capDir = path.join(runRoot, 'cap-service');
+    const capService = new AppService({ dataDir: capDir });
+    await capService.init();
+    const ids = ['cap-a', 'cap-b', 'cap-c', 'cap-d', 'cap-e'];
+    const stored: StoredRepository[] = ids.map((id) => ({
+      id,
+      path: path.join(runRoot, id),
+      name: id,
+      addedAt: new Date().toISOString(),
+    }));
+    capService.store.repositories.push(...stored);
+    let active = 0;
+    let maxActive = 0;
+    (capService as unknown as { refreshRepository: (id: string) => Promise<RepositoryInfo> }).refreshRepository = async (id) => {
+      active += 1;
+      maxActive = Math.max(maxActive, active);
+      await new Promise((resolve) => setTimeout(resolve, 15));
+      active -= 1;
+      return {
+        id,
+        name: id,
+        path: path.join(runRoot, id),
+        addedAt: stored.find((repo) => repo.id === id)?.addedAt ?? '',
+        loaded: true,
+        missing: false,
+        currentBranch: null,
+        worktrees: [],
+      };
+    };
+    const results = await capService.refreshAll();
+    assert.equal(results.length, 5);
+    assert.equal(maxActive, 2);
+    assert.deepEqual(results.map((repo) => repo.id), ids);
+  });
+
+  await t.test('IPC argument validation rejects malformed input without coercion', () => {
+    assert.ok(IPC_CHANNELS.length >= 30);
+    assert.ok(IPC_CHANNELS.includes('worktree:create'));
+    const validCreate = {
+      repoId: 'repo-1',
+      mode: 'new',
+      newBranch: 'feature/x',
+      baseRef: 'main',
+      parentDir: 'C:\\worktrees',
+      folderName: 'feature-x',
+    };
+    const [parsedCreate] = parseIpcArgs('worktree:create', [validCreate]);
+    assert.deepEqual(parsedCreate, validCreate);
+    assert.deepEqual(parseIpcArgs('worktree:remove', [{ repoId: 'repo-1', path: 'C:\\wt', force: false }]), [
+      { repoId: 'repo-1', path: 'C:\\wt', force: false },
+    ]);
+    assert.deepEqual(parseIpcArgs('repo:set-last', [null]), [null]);
+    assert.deepEqual(parseIpcArgs('settings:update', [{ theme: 'dark', autoRefresh: true }]), [
+      { theme: 'dark', autoRefresh: true },
+    ]);
+    assert.deepEqual(parseIpcArgs('dialog:directory', []), [undefined, undefined]);
+    assert.deepEqual(parseIpcArgs('dialog:directory', ['选择文件夹']), ['选择文件夹', undefined]);
+    assert.deepEqual(parseIpcArgs('app:bootstrap', []), []);
+
+    const invalidCases: [string, unknown[]][] = [
+      ['repo:add-path', ['']],
+      ['repo:add-path', [123]],
+      ['repo:add-path', [null]],
+      ['repo:add-path', ['a', 'extra']],
+      ['repo:remove', ['']],
+      ['repo:remove', [42]],
+      ['repo:set-last', [12]],
+      ['worktree:create', [{ ...validCreate, mode: 'bogus' }]],
+      ['worktree:create', [{ ...validCreate, newBranch: undefined }]],
+      ['worktree:create', [{ ...validCreate, extra: true }]],
+      ['worktree:create', [validCreate, 'extra']],
+      ['worktree:create', [null]],
+      ['worktree:create', [{ ...validCreate, mode: 'existing', newBranch: undefined }]],
+      ['worktree:remove', [{ repoId: 'repo-1', path: 'C:\\wt', force: 'true' }]],
+      ['worktree:remove', [{ repoId: 1, path: 'C:\\wt', force: false }]],
+      ['worktree:remove', [{ repoId: 'repo-1', path: '', force: false }]],
+      ['branches:create', [{ repoId: 'repo-1', name: '' }]],
+      ['branches:create', [{ repoId: 'repo-1', name: 'main', startRef: 5 }]],
+      ['branches:create', [{ repoId: 'repo-1', name: 'main', extra: 'x' }]],
+      ['branches:remove', [{ repoId: 'repo-1', name: 'main', force: 1 }]],
+      ['branches:remove', [{ repoId: 'repo-1', name: 'main' }]],
+      ['branches:rename', [{ repoId: 'repo-1', oldName: 'old' }]],
+      ['branches:track', [{ repoId: 'repo-1', remoteRef: 3, localName: 'tracker' }]],
+      ['settings:update', [{ theme: 'neon' }]],
+      ['settings:update', [{ unknownKey: true }]],
+      ['settings:update', [{ autoRefresh: 'yes' }]],
+      ['settings:update', [null]],
+      ['system:open-editor', ['']],
+      ['system:open-editor', [42]],
+      ['system:open-terminal', [null]],
+      ['system:open-folder', ['']],
+      ['system:copy', [null]],
+      ['logs:list', ['unexpected']],
+      ['dialog:directory', ['title', 'path', 'extra']],
+      ['dialog:directory', [42, 'path']],
+    ];
+    for (const [channel, args] of invalidCases) {
+      assert.throws(
+        () => parseIpcArgs(channel, args),
+        (error: unknown) => error instanceof AppError && error.code === 'INVALID_IPC_ARGS',
+        `${channel} should reject ${JSON.stringify(args)}`,
+      );
+    }
+    assert.throws(
+      () => parseIpcArgs('not:a:channel', []),
+      (error: unknown) => error instanceof AppError && error.code === 'IPC_CHANNEL_NOT_ALLOWED',
+    );
+  });
+
+  await t.test('navigation whitelist compares parsed origins and exact production entry URL', () => {
+    const productionEntryUrl = 'file:///F:/Git%20Tree%20Manager/dist/index.html';
+    const options = { devServerUrl: undefined, productionEntryUrl };
+    assert.equal(isTrustedNavigation(productionEntryUrl, options), true);
+    assert.equal(isTrustedNavigation('file:///C:/Windows/win.ini', options), false);
+    assert.equal(isTrustedNavigation('file:///F:/Git%20Tree%20Manager/dist/other.html', options), false);
+    assert.equal(isTrustedNavigation(`${productionEntryUrl}#/evil`, options), false);
+    assert.equal(isTrustedNavigation('https://example.com/', options), false);
+
+    const devServerUrl = 'http://127.0.0.1:5173/';
+    const devOptions = { devServerUrl, productionEntryUrl };
+    assert.equal(isTrustedNavigation('http://127.0.0.1:5173/', devOptions), true);
+    assert.equal(isTrustedNavigation('http://127.0.0.1:5173/src/main.tsx?t=1', devOptions), true);
+    assert.equal(isTrustedNavigation('http://127.0.0.1:5174/', devOptions), false);
+    assert.equal(isTrustedNavigation('http://localhost:5173/', devOptions), false);
+    assert.equal(isTrustedNavigation('https://127.0.0.1:5173/', devOptions), false);
+    assert.equal(isTrustedNavigation('http://127.0.0.1:5173.evil.example/', devOptions), false);
+    assert.equal(isTrustedNavigation(productionEntryUrl, devOptions), false);
+    assert.equal(isTrustedNavigation('not a url', devOptions), false);
+
+    const mainFrame = { frame: 'main' };
+    const childFrame = { frame: 'child' };
+    assert.equal(isTrustedIpcFrame(mainFrame, mainFrame), true);
+    assert.equal(isTrustedIpcFrame(childFrame, mainFrame), false);
+    assert.equal(isTrustedIpcFrame(null, mainFrame), false);
+    assert.equal(isTrustedIpcFrame(undefined, mainFrame), false);
+    assert.equal(isTrustedIpcFrame(mainFrame, null), false);
+  });
+
+  await t.test('porcelain parsers handle worktree and status records', () => {
+    const worktrees = parseWorktreePorcelain(
+      'worktree /tmp/alpha\0HEAD aaaa\0branch refs/heads/main\0\0' +
+        'worktree /tmp/beta\0HEAD bbbb\0detached\0locked held by backup\0\0',
+    );
+    assert.equal(worktrees.length, 2);
+    assert.equal(path.basename(worktrees[0].path), 'alpha');
+    assert.equal(worktrees[0].isMain, true);
+    assert.equal(worktrees[0].branch, 'main');
+    assert.equal(worktrees[1].isMain, false);
+    assert.equal(worktrees[1].detached, true);
+    assert.equal(worktrees[1].locked, true);
+    assert.equal(worktrees[1].lockReason, 'held by backup');
+
+    const status = parseStatusPorcelainV2(
+      '# branch.oid abcdef\0# branch.head feature/x\0# branch.upstream origin/feature/x\0# branch.ab +2 -3\0' +
+        '1 M. N... 100644 100644 100644 hh ii src/a.ts\0' +
+        '1 .D N... 100644 100644 100644 hh ii src/b.ts\0' +
+        '? new.txt\0',
+    );
+    assert.equal(status.oid, 'abcdef');
+    assert.equal(status.head, 'feature/x');
+    assert.equal(status.upstream, 'origin/feature/x');
+    assert.equal(status.ahead, 2);
+    assert.equal(status.behind, 3);
+    assert.deepEqual(status.changes.modifiedFiles, ['src/a.ts']);
+    assert.deepEqual(status.changes.stagedFiles, ['src/a.ts']);
+    assert.deepEqual(status.changes.unstagedFiles, ['src/b.ts']);
+    assert.deepEqual(status.changes.deletedFiles, ['src/b.ts']);
+    assert.deepEqual(status.changes.untrackedFiles, ['new.txt']);
+    assert.deepEqual(status.changes.addedFiles, ['new.txt']);
+    assert.equal(status.changes.total, 3);
+  });
+
+  await t.test('state migration backs up legacy JSON, rewrites schemaVersion and fills missing settings', async () => {
+    const legacyDir = path.join(runRoot, 'migration', 'legacy');
+    fs.mkdirSync(legacyDir, { recursive: true });
+    const legacyRepo: StoredRepository = {
+      id: 'repo-a',
+      path: path.join(runRoot, 'legacy-not-on-disk'),
+      name: 'Legacy',
+      addedAt: '2026-01-01T00:00:00.000Z',
+    };
+    const legacyLog = {
+      id: 'log-1',
+      timestamp: '2026-01-01T00:00:01.000Z',
+      action: 'repo.add',
+      title: '添加仓库',
+      target: legacyRepo.path,
+      command: 'git -C x rev-parse --show-toplevel',
+      output: 'ok',
+      success: true,
+      durationMs: 12,
+    };
+    const customRoot = path.join(legacyDir, 'custom-worktrees');
+    const legacyState = {
+      version: 1,
+      repositories: [legacyRepo],
+      settings: {
+        theme: 'dark',
+        branchPrefix: 'feat/',
+        worktreeRoot: customRoot,
+        editorCommand: 'code --wait',
+      },
+      logs: [legacyLog],
+      lastRepoId: 'repo-a',
+    };
+    const legacyPath = path.join(legacyDir, 'state.json');
+    write(legacyPath, JSON.stringify(legacyState, null, 2));
+
+    const store = new Store(legacyDir);
+    await store.load();
+    assert.equal(store.readOnly, false);
+    assert.equal(store.loadWarning, null);
+    assert.equal(store.repositories.length, 1);
+    assert.equal(store.repositories[0].id, 'repo-a');
+    assert.equal(store.logs.length, 1);
+    assert.equal(store.logs[0].id, 'log-1');
+    assert.equal(store.lastRepoId, 'repo-a');
+    assert.equal(store.settings.theme, 'dark');
+    assert.equal(store.settings.branchPrefix, 'feat/');
+    assert.equal(store.settings.worktreeRoot, customRoot);
+    assert.equal(store.settings.editorCommand, 'code --wait');
+    // Missing settings are filled from defaults, existing values are preserved.
+    assert.equal(store.settings.autoRefresh, false);
+    assert.equal(store.settings.refreshOnStartup, true);
+    assert.equal(store.settings.terminalType, 'wt');
+
+    const backupFiles = fs.readdirSync(legacyDir).filter((name) => name.startsWith('state.backup-v1-'));
+    assert.equal(backupFiles.length, 1);
+    assert.deepEqual(JSON.parse(fs.readFileSync(path.join(legacyDir, backupFiles[0]), 'utf8')), legacyState);
+    const rewritten = JSON.parse(fs.readFileSync(legacyPath, 'utf8'));
+    assert.equal(rewritten.schemaVersion, CURRENT_SCHEMA_VERSION);
+    assert.equal('version' in rewritten, false);
+    assert.equal(rewritten.settings.theme, 'dark');
+    assert.equal(rewritten.settings.branchPrefix, 'feat/');
+    assert.equal(rewritten.logs.length, 1);
+    assert.equal(rewritten.repositories.length, 1);
+
+    // Loading an up-to-date file again is a no-op: no additional backup, no data loss.
+    const second = new Store(legacyDir);
+    await second.load();
+    assert.equal(second.readOnly, false);
+    assert.equal(second.repositories.length, 1);
+    assert.equal(second.settings.theme, 'dark');
+    assert.equal(fs.readdirSync(legacyDir).filter((name) => name.startsWith('state.backup-')).length, 1);
+
+    // Current schema file is left byte-for-byte alone.
+    const currentDir = path.join(runRoot, 'migration', 'current');
+    fs.mkdirSync(currentDir, { recursive: true });
+    const currentState = {
+      schemaVersion: CURRENT_SCHEMA_VERSION,
+      repositories: [legacyRepo],
+      settings: { ...createDefaultSettings(path.join(currentDir, 'worktrees')), theme: 'light' as const },
+      logs: [legacyLog],
+      lastRepoId: 'repo-a',
+    };
+    const currentPath = path.join(currentDir, 'state.json');
+    const currentRaw = JSON.stringify(currentState, null, 2);
+    write(currentPath, currentRaw);
+    const currentStore = new Store(currentDir);
+    await currentStore.load();
+    assert.equal(currentStore.readOnly, false);
+    assert.equal(currentStore.loadWarning, null);
+    assert.equal(currentStore.settings.theme, 'light');
+    assert.equal(fs.readFileSync(currentPath, 'utf8'), currentRaw);
+    assert.deepEqual(fs.readdirSync(currentDir), ['state.json']);
+  });
+
+  await t.test('future schema versions and failed migrations keep the original file untouched', async () => {
+    const defaults = createDefaultSettings(path.join(runRoot, 'migration-defaults'));
+    const futureState = {
+      schemaVersion: 999,
+      repositories: [{ id: 'repo-future', path: 'F:\\future', name: 'Future', addedAt: '2026-01-01T00:00:00.000Z' }],
+      settings: { theme: 'dark' },
+      logs: [{ id: 'log-future' }],
+      lastRepoId: 'repo-future',
+    };
+    assert.throws(
+      () => migrateState(futureState, defaults),
+      (error: unknown) => error instanceof FutureSchemaError && error.schemaVersion === 999,
+    );
+
+    const futureDir = path.join(runRoot, 'migration', 'future');
+    fs.mkdirSync(futureDir, { recursive: true });
+    const futurePath = path.join(futureDir, 'state.json');
+    const futureRaw = JSON.stringify(futureState, null, 2);
+    write(futurePath, futureRaw);
+    const futureStore = new Store(futureDir);
+    await futureStore.load();
+    assert.equal(futureStore.readOnly, true);
+    assert.match(futureStore.loadWarning ?? '', /999/);
+    assert.match(futureStore.loadWarning ?? '', /只读保护模式/);
+    assert.equal(futureStore.repositories.length, 0);
+    assert.equal(fs.readFileSync(futurePath, 'utf8'), futureRaw);
+    // Persisting in protection mode must not overwrite the future-version file.
+    await futureStore.persist();
+    await futureStore.flush();
+    await futureStore.addLog({
+      id: 'would-overwrite',
+      timestamp: new Date().toISOString(),
+      action: 'repo.add',
+      title: 'x',
+      target: 'x',
+      command: 'x',
+      output: '',
+      success: true,
+      durationMs: 1,
+    });
+    assert.equal(fs.readFileSync(futurePath, 'utf8'), futureRaw);
+    assert.deepEqual(fs.readdirSync(futureDir), ['state.json']);
+
+    const brokenDir = path.join(runRoot, 'migration', 'broken');
+    fs.mkdirSync(brokenDir, { recursive: true });
+    const brokenPath = path.join(brokenDir, 'state.json');
+    const brokenRaw = JSON.stringify({ version: 1, repositories: 'not-an-array', settings: {}, logs: [] }, null, 2);
+    write(brokenPath, brokenRaw);
+    const brokenStore = new Store(brokenDir);
+    await brokenStore.load();
+    assert.equal(brokenStore.readOnly, true);
+    assert.match(brokenStore.loadWarning ?? '', /原始文件保持不变/);
+    assert.match(brokenStore.loadWarning ?? '', /repositories/);
+    assert.equal(brokenStore.repositories.length, 0);
+    assert.equal(fs.readFileSync(brokenPath, 'utf8'), brokenRaw);
+    await brokenStore.persist();
+    assert.equal(fs.readFileSync(brokenPath, 'utf8'), brokenRaw);
+    assert.deepEqual(fs.readdirSync(brokenDir), ['state.json']);
+  });
+
+  await t.test('corrupt JSON is preserved as state.corrupt-*.json before starting fresh', async () => {
+    const corruptDir = path.join(runRoot, 'migration', 'corrupt');
+    fs.mkdirSync(corruptDir, { recursive: true });
+    const corruptPath = path.join(corruptDir, 'state.json');
+    const corruptRaw = '{ this is definitely not valid JSON';
+    write(corruptPath, corruptRaw);
+    const store = new Store(corruptDir);
+    await store.load();
+    assert.equal(store.readOnly, false);
+    assert.match(store.loadWarning ?? '', /state\.corrupt-/);
+    assert.equal(fs.existsSync(corruptPath), false);
+    const corruptFiles = fs.readdirSync(corruptDir).filter((name) => name.startsWith('state.corrupt-'));
+    assert.equal(corruptFiles.length, 1);
+    assert.equal(fs.readFileSync(path.join(corruptDir, corruptFiles[0]), 'utf8'), corruptRaw);
+    assert.equal(store.repositories.length, 0);
+    await store.persist();
+    const fresh = JSON.parse(fs.readFileSync(corruptPath, 'utf8'));
+    assert.equal(fresh.schemaVersion, CURRENT_SCHEMA_VERSION);
+    assert.equal(fs.readFileSync(path.join(corruptDir, corruptFiles[0]), 'utf8'), corruptRaw);
+  });
+});
+
 after(() => {
   // Leave nothing behind except an ignored .runtime folder when a test failed midway.
   if (fs.existsSync(runRoot) && process.env.GITTREE_KEEP_TEST_FILES !== '1') {
     fs.rmSync(runRoot, { recursive: true, force: true });
   }
 });
+
