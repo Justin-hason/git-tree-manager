@@ -1,0 +1,310 @@
+// Shared types used by the Electron main process, preload bridge and React renderer.
+
+export type ThemeMode = 'system' | 'light' | 'dark';
+export type TerminalType = 'wt' | 'powershell' | 'cmd' | 'git-bash' | 'custom';
+
+export interface AppSettings {
+  /** Parent directory used as the default place for new worktrees. */
+  worktreeRoot: string;
+  /** Default prefix offered when creating a new branch. */
+  branchPrefix: string;
+  /** Editor command or full executable path. The worktree path is appended as the last argument. */
+  editorCommand: string;
+  terminalType: TerminalType;
+  terminalCustomCommand: string;
+  theme: ThemeMode;
+  /** Refresh every saved repository during application start. */
+  refreshOnStartup: boolean;
+  /** Periodically refresh the active repository while the window is focused. */
+  autoRefresh: boolean;
+  /** Restore the repository that was selected when the app was last closed. */
+  autoLoadLastRepo: boolean;
+}
+
+export interface GitEnvStatus {
+  available: boolean;
+  version: string | null;
+  executable: string;
+  meetsMinimum: boolean;
+  minVersion: string;
+  message?: string;
+  solution?: string;
+}
+
+export interface CommitInfo {
+  hash: string;
+  shortHash: string;
+  date: string;
+  subject: string;
+  author: string;
+}
+
+export interface ChangeCounts {
+  modified: number;
+  added: number;
+  deleted: number;
+  staged: number;
+  unstaged: number;
+  untracked: number;
+  conflicted: number;
+  total: number;
+}
+
+export interface WorktreeChanges extends ChangeCounts {
+  modifiedFiles: string[];
+  addedFiles: string[];
+  deletedFiles: string[];
+  stagedFiles: string[];
+  unstagedFiles: string[];
+  untrackedFiles: string[];
+  conflictedFiles: string[];
+}
+
+export type WorktreeState = 'clean' | 'dirty' | 'locked' | 'missing' | 'error';
+
+export interface WorktreeInfo {
+  id: string;
+  repositoryId: string;
+  /** Last path segment of the worktree directory. */
+  name: string;
+  path: string;
+  branch: string | null;
+  head: string | null;
+  isMain: boolean;
+  isDetached: boolean;
+  isBare: boolean;
+  locked: boolean;
+  lockReason?: string;
+  missing: boolean;
+  /** True when the worktree metadata points to a local branch that no longer exists. */
+  branchMissing: boolean;
+  prunable: boolean;
+  prunableReason?: string;
+  state: WorktreeState;
+  dirty: boolean;
+  changes: WorktreeChanges;
+  ahead: number;
+  behind: number;
+  upstream: string | null;
+  commit: CommitInfo | null;
+  error?: string;
+}
+
+export interface RepositoryInfo {
+  id: string;
+  name: string;
+  path: string;
+  addedAt: string;
+  /** False when the repository has been loaded from disk but not scanned yet. */
+  loaded: boolean;
+  missing: boolean;
+  error?: string;
+  errorSolution?: string;
+  currentBranch: string | null;
+  worktrees: WorktreeInfo[];
+  fetchedAt?: string;
+}
+
+export interface WorktreeUsage {
+  worktreeId: string;
+  worktreeName: string;
+  path: string;
+  isMain: boolean;
+  missing: boolean;
+}
+
+export interface BranchInfo {
+  name: string;
+  fullName: string;
+  type: 'local' | 'remote';
+  commit: CommitInfo | null;
+  upstream: string | null;
+  ahead: number;
+  behind: number;
+  merged: boolean | null;
+  usedBy: WorktreeUsage | null;
+  isHead: boolean;
+  isRemoteDefault: boolean;
+}
+
+export interface BranchList {
+  local: BranchInfo[];
+  remote: BranchInfo[];
+  mergedBase: string | null;
+  /** True when the base used for merge analysis is a detached HEAD. */
+  mergedBaseDetached: boolean;
+}
+
+export interface PreviewIssue {
+  field: 'parentDir' | 'folderName' | 'target' | 'branch' | 'general';
+  code: string;
+  message: string;
+}
+
+export interface WorktreePreview {
+  targetPath: string;
+  folderName: string;
+  localBranch: string | null;
+  issues: PreviewIssue[];
+}
+
+export type CreateWorktreeMode = 'existing' | 'remote' | 'new';
+
+export interface CreateWorktreeInput {
+  repoId: string;
+  mode: CreateWorktreeMode;
+  /** Local branch to check out (mode = existing). */
+  branch?: string;
+  /** Remote-tracking branch such as origin/feature/login (mode = remote). */
+  remoteBranch?: string;
+  /** Local branch created for a remote branch (mode = remote). */
+  localBranch?: string;
+  /** New branch name (mode = new). */
+  newBranch?: string;
+  /** Start point for the new branch (mode = new). */
+  baseRef?: string;
+  parentDir: string;
+  folderName: string;
+}
+
+export interface DeleteWorktreeInput {
+  repoId: string;
+  path: string;
+  force: boolean;
+}
+
+export interface SwitchBranchInput {
+  repoId: string;
+  worktreePath: string;
+  branch: string;
+}
+
+export interface CreateBranchInput {
+  repoId: string;
+  name: string;
+  startRef?: string;
+}
+
+export interface DeleteBranchInput {
+  repoId: string;
+  name: string;
+  force: boolean;
+}
+
+export interface RenameBranchInput {
+  repoId: string;
+  oldName: string;
+  newName: string;
+}
+
+export interface TrackBranchInput {
+  repoId: string;
+  remoteRef: string;
+  localName: string;
+}
+
+export type LogAction =
+  | 'worktree.create'
+  | 'worktree.remove'
+  | 'worktree.prune'
+  | 'worktree.switch'
+  | 'branch.create'
+  | 'branch.delete'
+  | 'branch.rename'
+  | 'branch.track'
+  | 'repo.add'
+  | 'repo.remove'
+  | 'repo.relocate';
+
+export interface OperationLog {
+  id: string;
+  timestamp: string;
+  action: LogAction;
+  title: string;
+  target: string;
+  repoId?: string;
+  repoName?: string;
+  command: string;
+  cwd?: string;
+  output: string;
+  error?: string;
+  success: boolean;
+  durationMs: number;
+}
+
+export interface BootstrapData {
+  repositories: RepositoryInfo[];
+  settings: AppSettings;
+  logs: OperationLog[];
+  gitEnv: GitEnvStatus;
+  lastRepoId: string | null;
+  platform: string;
+  dataDir: string;
+}
+
+export interface PruneResult {
+  removed: number;
+  output: string;
+  repository: RepositoryInfo;
+}
+
+export interface AppErrorInfo {
+  code: string;
+  message: string;
+  detail?: string;
+  solution?: string;
+}
+
+export type ApiResult<T> =
+  | { ok: true; data: T }
+  | { ok: false; error: AppErrorInfo };
+
+export interface RendererApi {
+  bootstrap(): Promise<ApiResult<BootstrapData>>;
+  checkEnvironment(): Promise<ApiResult<GitEnvStatus>>;
+  repositories: {
+    addFromDialog(): Promise<ApiResult<RepositoryInfo | null>>;
+    addPath(path: string): Promise<ApiResult<RepositoryInfo>>;
+    remove(id: string): Promise<ApiResult<boolean>>;
+    relocateFromDialog(id: string): Promise<ApiResult<RepositoryInfo | null>>;
+    refresh(id: string): Promise<ApiResult<RepositoryInfo>>;
+    refreshAll(): Promise<ApiResult<RepositoryInfo[]>>;
+    cancelQueries(): Promise<ApiResult<number>>;
+    setLast(id: string | null): Promise<ApiResult<boolean>>;
+  };
+  worktrees: {
+    preview(input: CreateWorktreeInput): Promise<ApiResult<WorktreePreview>>;
+    create(input: CreateWorktreeInput): Promise<ApiResult<RepositoryInfo>>;
+    remove(input: DeleteWorktreeInput): Promise<ApiResult<RepositoryInfo>>;
+    prune(repoId: string): Promise<ApiResult<PruneResult>>;
+    switchBranch(input: SwitchBranchInput): Promise<ApiResult<RepositoryInfo>>;
+  };
+  branches: {
+    list(repoId: string): Promise<ApiResult<BranchList>>;
+    create(input: CreateBranchInput): Promise<ApiResult<BranchList>>;
+    remove(input: DeleteBranchInput): Promise<ApiResult<BranchList>>;
+    rename(input: RenameBranchInput): Promise<ApiResult<BranchList>>;
+    track(input: TrackBranchInput): Promise<ApiResult<BranchList>>;
+  };
+  logs: {
+    list(): Promise<ApiResult<OperationLog[]>>;
+    clear(): Promise<ApiResult<OperationLog[]>>;
+  };
+  settings: {
+    update(patch: Partial<AppSettings>): Promise<ApiResult<AppSettings>>;
+    reset(): Promise<ApiResult<AppSettings>>;
+  };
+  dialogs: {
+    selectDirectory(title?: string, defaultPath?: string): Promise<ApiResult<string | null>>;
+    selectFile(title?: string, defaultPath?: string): Promise<ApiResult<string | null>>;
+  };
+  system: {
+    openFolder(path: string): Promise<ApiResult<boolean>>;
+    openInEditor(path: string): Promise<ApiResult<boolean>>;
+    openInTerminal(path: string): Promise<ApiResult<boolean>>;
+    copyText(text: string): Promise<ApiResult<boolean>>;
+    joinPath(parent: string, child: string, platform: string): Promise<ApiResult<string>>;
+  };
+}
+
+export const MIN_GIT_VERSION = '2.17.0';

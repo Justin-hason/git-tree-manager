@@ -1,0 +1,40 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { _electron as electron } from 'playwright-core';
+import { e2eRoot, projectRoot } from './e2e-fixture.mjs';
+
+const exePath = path.join(projectRoot, 'release', 'GitTree-win32-x64', 'GitTree.exe');
+const dataDir = path.join(e2eRoot, 'data');
+assert.ok(fs.existsSync(exePath), `packaged executable missing: ${exePath}`);
+const asar = path.join(path.dirname(exePath), 'resources', 'app.asar');
+assert.ok(fs.existsSync(asar), 'resources/app.asar missing');
+
+const env = { ...process.env, GIT_TREE_DATA_DIR: dataDir, ELECTRON_DISABLE_SECURITY_WARNINGS: 'true' };
+delete env.ELECTRON_RUN_AS_NODE;
+const app = await electron.launch({
+  executablePath: exePath,
+  args: [],
+  cwd: path.dirname(exePath),
+  env,
+  timeout: 60_000,
+});
+const page = await app.firstWindow({ timeout: 45_000 });
+const errors = [];
+page.on('pageerror', (error) => errors.push(error.message));
+try {
+  await page.waitForSelector('[data-testid="worktree-row-feature-checkout-flow"]', { timeout: 25_000 });
+  const title = await page.title();
+  assert.match(title, /GitTree/);
+  assert.ok((await page.locator('.repo-item').count()) === 2);
+  assert.ok((await page.locator('.wt-row').count()) >= 5);
+  await page.getByTestId('nav-branches').click();
+  await page.waitForSelector('[data-testid="branch-row-main"]', { timeout: 15_000 });
+  assert.ok((await page.locator('.branch-row').count()) >= 5);
+  await page.screenshot({ path: path.join(projectRoot, 'screenshots', 'packaged-app-branches.png') });
+  console.log(`Packaged smoke passed: title=${title}, worktrees=${await page.locator('.wt-row').count()}, errors=${errors.length}`);
+  assert.deepEqual(errors, []);
+} finally {
+  await app.close();
+}
+assert.equal(fs.existsSync(path.join(path.dirname(exePath), 'data')), false, 'portable data folder should not be created when GIT_TREE_DATA_DIR overrides it');
