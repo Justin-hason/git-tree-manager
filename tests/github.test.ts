@@ -187,7 +187,7 @@ test('GitHub client maps auth, rate limit and not-found errors without exposing 
 });
 
 test('safe storage vault encrypts, loads and clears the PAT without plaintext on disk', async () => {
-  const dir = fs.mkdtempSync(path.join(projectRoot, '.runtime', 'github-vault-test-'));
+  const dir = fs.mkdtempSync(path.join(path.dirname(projectRoot), '.gittree-github-vault-test-'));
   const fakeStorage: SafeStorageLike = {
     isEncryptionAvailable: () => true,
     encryptString: (plain) => Buffer.from(`encrypted:${Buffer.from(plain).toString('base64')}`),
@@ -210,7 +210,7 @@ test('safe storage vault encrypts, loads and clears the PAT without plaintext on
 });
 
 test('GitHubService validates PAT, caches repositories and preserves data when offline', async () => {
-  const dir = fs.mkdtempSync(path.join(projectRoot, '.runtime', 'github-service-test-'));
+  const dir = fs.mkdtempSync(path.join(path.dirname(projectRoot), '.gittree-github-service-test-'));
   const vault = new MemoryVault();
   const mock = createMockFetch();
   const service = new GitHubService({ dataDir: dir, vault, fetchImpl: mock.fetchImpl });
@@ -254,7 +254,7 @@ test('GitHubService validates PAT, caches repositories and preserves data when o
 });
 
 test('GitHubService refreshes incrementally with conditional headers and cached commits', async () => {
-  const dir = fs.mkdtempSync(path.join(projectRoot, '.runtime', 'github-refresh-test-'));
+  const dir = fs.mkdtempSync(path.join(path.dirname(projectRoot), '.gittree-github-refresh-test-'));
   const vault = new MemoryVault();
   const mock = createMockFetch();
   let now = new Date('2026-12-18T12:00:00.000Z');
