@@ -2,6 +2,13 @@
 
 All notable changes to GitTree are documented in this file. The format follows [Keep a Changelog](https://keepachangelog.com/) and versions use [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Fixed
+
+- **Repository removal with an unreadable worktree list.** `collectRepositoryWorktreeIds()` now aborts instead of falling back to only the main-worktree ID. When the complete worktree set cannot be scanned, `removeRepository()` rejects with `REPOSITORY_SCAN_FAILED` before any mutation, keeping the repository record, `lastRepoId` and all main/linked-worktree tasks untouched. After repository access is restored, removal succeeds and clears all associated tasks together with the repository record in one Store persist. Read-only protection, task schema and `schemaVersion` remain unchanged.
+- Backend tests extended for the removal scan-failure path (46 tests total), using real temporary Git repositories.
+
 ## [1.2.0] — 2026-12-18
 
 _GitTree v1.2 first phase: local multi-task management backend. Electron IPC, preload and the renderer UI are intentionally unchanged; task operations are available through `Store` and `AppService` only. `schemaVersion` stays at 2._

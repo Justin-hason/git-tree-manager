@@ -1609,19 +1609,23 @@ export class AppService {
 
   /**
    * Collect the worktree IDs of a stored repository for task cleanup on repository removal.
-   * If the repository cannot be scanned (missing/unreadable), only the main worktree ID can
-   * be derived from the stored path; linked worktree IDs are never guessed.
+   * Removal must abort when the complete worktree set cannot be confirmed: deleting only a
+   * known subset would leave orphaned tasks for linked worktrees.
    */
   private async collectRepositoryWorktreeIds(repo: StoredRepository): Promise<string[]> {
-    const ids = new Set<string>();
-    ids.add(this.worktreeIdFor(repo.id, repo.path));
     try {
       const rawList = await this.getRawWorktrees(repo.path, 'generic');
-      for (const raw of rawList) ids.add(this.worktreeIdFor(repo.id, raw.path));
-    } catch {
-      // Repository is unavailable: keep the main-worktree ID only; never delete tasks by guesswork.
+      return [...new Set(rawList.map((raw) => this.worktreeIdFor(repo.id, raw.path)))];
+    } catch (error) {
+      const appError = toAppError(error);
+      const detail = [appError.message, appError.detail].filter(Boolean).join('\n');
+      throw new AppError(
+        'REPOSITORY_SCAN_FAILED',
+        '无法读取仓库的 Worktree 列表，已拒绝移除仓库，相关任务未被删除。',
+        detail || undefined,
+        '请确认仓库目录存在且可访问后重试；如果仓库已移动，请先重新定位仓库。',
+      );
     }
-    return [...ids];
   }
 
   /* -------------------------------- logs ---------------------------------- */

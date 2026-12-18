@@ -1882,6 +1882,94 @@ test('GitTree v1.2 task management backend', async (t) => {
     assert.deepEqual(persisted.tasks.map((task) => task.id), [taskB.id]);
     assert.equal(persisted.lastRepoId === idA, false);
   });
+
+  await t.test('rejects repository removal when the worktree scan fails, keeps all data, then succeeds after access is restored', async () => {
+    const failRoot = path.join(suiteRoot, 'removal-scan-failure');
+    const repoAPath = path.join(failRoot, 'Repo A');
+    const repoBPath = path.join(failRoot, 'Repo B');
+    initTaskRepo(repoAPath, ['feature/x']);
+    initTaskRepo(repoBPath, ['feature/x']);
+    const dataDir = path.join(failRoot, 'data');
+    const lifecycle = new AppService({ dataDir });
+    await lifecycle.init();
+
+    let infoA = await lifecycle.addRepository(repoAPath);
+    const idA = infoA.id;
+    const mainA = infoA.worktrees.find((item) => item.isMain);
+    assert.ok(mainA);
+    const worktreesA = path.join(failRoot, 'worktrees-a');
+    fs.mkdirSync(worktreesA, { recursive: true });
+    infoA = await lifecycle.createWorktree({
+      repoId: idA,
+      mode: 'existing',
+      branch: 'feature/x',
+      parentDir: worktreesA,
+      folderName: 'wt-a',
+    });
+    const linkedA = findWorktree(infoA, path.join(worktreesA, 'wt-a'));
+    const taskAMain = await lifecycle.createTask({ repoId: idA, worktreeId: mainA.id, title: 'A 仓库主工作区任务' });
+    const taskALinked = await lifecycle.createTask({ repoId: idA, worktreeId: linkedA.id, title: 'A 仓库关联工作区任务' });
+
+    const infoB = await lifecycle.addRepository(repoBPath);
+    const idB = infoB.id;
+    const mainB = infoB.worktrees.find((item) => item.isMain);
+    assert.ok(mainB);
+    const taskBMain = await lifecycle.createTask({ repoId: idB, worktreeId: mainB.id, title: 'B 仓库主工作区任务' });
+
+    await lifecycle.setLastRepository(idA);
+    await lifecycle.store.flush();
+    const statePath = path.join(dataDir, 'state.json');
+    const stateBeforeFailure = fs.readFileSync(statePath, 'utf8');
+    const awayPath = `${repoAPath}-unavailable`;
+    fs.renameSync(repoAPath, awayPath);
+    try {
+      let failure: unknown;
+      try {
+        await lifecycle.removeRepository(idA);
+      } catch (error) {
+        failure = error;
+      }
+      assert.ok(failure instanceof AppError, 'removal must fail with a structured AppError');
+      assert.equal(failure.code, 'REPOSITORY_SCAN_FAILED');
+      assert.match(failure.message, /拒绝移除仓库/);
+      assert.match(failure.solution ?? '', /重新定位仓库/);
+
+      // No durable or in-memory state may change when the worktree scan is unavailable.
+      assert.equal(lifecycle.store.getRepository(idA)?.id, idA);
+      assert.equal(lifecycle.store.getRepository(idB)?.id, idB);
+      assert.equal(lifecycle.store.lastRepoId, idA);
+      assert.equal(lifecycle.store.getTaskById(taskAMain.id)?.id, taskAMain.id);
+      assert.equal(lifecycle.store.getTaskById(taskALinked.id)?.id, taskALinked.id);
+      assert.equal(lifecycle.store.getTaskById(taskBMain.id)?.id, taskBMain.id);
+      await lifecycle.store.flush();
+      assert.equal(fs.readFileSync(statePath, 'utf8'), stateBeforeFailure);
+    } finally {
+      fs.renameSync(awayPath, repoAPath);
+    }
+
+    // With access restored, removal succeeds and clears both main and linked worktree tasks.
+    assert.equal(await lifecycle.removeRepository(idA), true);
+    assert.equal(lifecycle.store.getRepository(idA), undefined);
+    assert.equal(lifecycle.store.getTaskById(taskAMain.id), undefined);
+    assert.equal(lifecycle.store.getTaskById(taskALinked.id), undefined);
+    assert.deepEqual(await lifecycle.listTasks(mainA.id), []);
+    assert.deepEqual(await lifecycle.listTasks(linkedA.id), []);
+    assert.equal(lifecycle.store.lastRepoId, null);
+
+    // Repository B and its task are untouched.
+    assert.equal(lifecycle.store.getRepository(idB)?.id, idB);
+    assert.equal(lifecycle.store.getTaskById(taskBMain.id)?.id, taskBMain.id);
+    assert.deepEqual((await lifecycle.listTasks(mainB.id)).map((task) => task.id), [taskBMain.id]);
+
+    await lifecycle.store.flush();
+    const persisted = new Store(dataDir);
+    await persisted.load();
+    assert.equal(persisted.readOnly, false);
+    assert.equal(persisted.repositories.some((repo) => repo.id === idA), false);
+    assert.equal(persisted.repositories.some((repo) => repo.id === idB), true);
+    assert.deepEqual(persisted.tasks.map((task) => task.id), [taskBMain.id]);
+    assert.equal(persisted.lastRepoId, null);
+  });
 });
 
 after(() => {
