@@ -2,13 +2,16 @@
 
 All notable changes to GitTree are documented in this file. The format follows [Keep a Changelog](https://keepachangelog.com/) and versions use [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [1.7.0] — 2026-12-18
 
 ### Added
 
 - **On-demand commit details (phase 3 completion).** Selecting a Commit/Merge node now fetches GitHub's file list, addition/deletion counts and patch text only when needed; the detail drawer renders each file as a collapsible diff. Commit details are cached in `github-cache.json` and fall back to the cached copy with a warning when offline.
 - **Conflict file display in sync management.** The Worktree analysis card now lists conflicting file names directly, in addition to the conflict count and abort-merge action.
 - **Non-default remote branch precision.** During repository refresh/history expansion, up to ten active non-default branch heads not already present in the default-branch cache are fetched with `sha=<branch>` and merged by SHA. This improves remote/local/both classification for local commits on feature branches; branch fetch failures retain the cache and defer the incremental cursor.
+- **Auto-fetch preference (safe default).** A persisted `autoFetchEnabled` preference defaults to off. When explicitly enabled, the main process runs `git fetch --prune` every five minutes for associated local repositories only; it never runs Pull, Push, Merge or reset. The preference is exposed in the sync-management modal with a clear explanation and an IPC validator.
+
+_Core GitHub workflow is complete; optional future enhancements include an in-app conflict resolution editor and large-repository viewport virtualization._
 
 ## [1.6.0] — 2026-12-18
 

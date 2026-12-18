@@ -206,6 +206,8 @@ function registerIpc(): void {
     },
   );
   handle('github:sync-execute', (fullName: string, confirmationId: string) => syncService.execute(fullName, confirmationId));
+  handle('github:sync-preferences', () => githubService.getSyncPreferences());
+  handle('github:sync-preferences-set', (enabled: boolean) => githubService.setSyncPreferences(enabled));
 
   // ------------------------------- logs --------------------------------
   handle('logs:list', () => service.listLogs());
@@ -361,6 +363,17 @@ if (!gotSingleInstanceLock) {
       localProvider: new GitHubLocalGitProvider(service.runner, () => service.store.repositories),
     });
     syncService = new GitHubSyncService(service.runner);
+    const autoFetchTimer = setInterval(() => {
+      void (async () => {
+        try {
+          const repositories = await githubService.getAutoFetchRepositories();
+          for (const repository of repositories) await syncService.autoFetchRepository(repository);
+        } catch {
+          // Automatic fetch is best-effort; manual sync remains available.
+        }
+      })();
+    }, 5 * 60 * 1000);
+    autoFetchTimer.unref();
     registerIpc();
     buildMenu();
     createWindow();

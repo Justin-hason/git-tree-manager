@@ -62,6 +62,8 @@ const api: RendererApi = {
     previewSync: (fullName, repositoryId, worktreePath, action, options) =>
       invoke('github:sync-preview', fullName, repositoryId, worktreePath, action, options),
     executeSync: (fullName, confirmationId) => invoke('github:sync-execute', fullName, confirmationId),
+    syncPreferences: () => invoke('github:sync-preferences'),
+    setSyncPreferences: (enabled) => invoke('github:sync-preferences-set', enabled),
   },
   logs: {
     list: () => invoke('logs:list'),

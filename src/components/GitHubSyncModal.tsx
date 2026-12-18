@@ -4,6 +4,7 @@ import type {
   AppErrorInfo,
   GitHubSyncAction,
   GitHubSyncPreview,
+  GitHubSyncPreferences,
   GitHubSyncRepositoryAnalysis,
   GitHubSyncResult,
   GitHubSyncWorktreeAnalysis,
@@ -44,16 +45,36 @@ export function GitHubSyncModal({
   const [executing, setExecuting] = useState(false);
   const [result, setResult] = useState<GitHubSyncResult | null>(null);
   const [highRiskAck, setHighRiskAck] = useState(false);
+  const [preferences, setPreferences] = useState<GitHubSyncPreferences | null>(null);
+  const [preferenceSaving, setPreferenceSaving] = useState(false);
 
   const load = async () => {
     setLoading(true);
     setError(null);
     try {
-      setAnalyses(await call(window.gtm.github.syncAnalysis(fullName)));
+      const [analysis, prefs] = await Promise.all([
+        call(window.gtm.github.syncAnalysis(fullName)),
+        call(window.gtm.github.syncPreferences()),
+      ]);
+      setAnalyses(analysis);
+      setPreferences(prefs);
     } catch (loadError) {
       setError(toErrorInfo(loadError));
     } finally {
       setLoading(false);
+    }
+  };
+
+  const updateAutoFetch = async (enabled: boolean) => {
+    if (!preferences || preferenceSaving) return;
+    setPreferenceSaving(true);
+    setError(null);
+    try {
+      setPreferences(await call(window.gtm.github.setSyncPreferences(enabled)));
+    } catch (preferenceError) {
+      setError(toErrorInfo(preferenceError));
+    } finally {
+      setPreferenceSaving(false);
     }
   };
 
@@ -128,6 +149,18 @@ export function GitHubSyncModal({
             <RefreshCw size={14} className={loading ? 'spin' : ''} /> 重新检查
           </button>
         </div>
+        <label className="gh-sync-auto">
+          <input
+            type="checkbox"
+            checked={preferences?.autoFetchEnabled ?? false}
+            disabled={!preferences || preferenceSaving || executing}
+            onChange={(event) => void updateAutoFetch(event.target.checked)}
+          />
+          <span>
+            <strong>后台自动 Fetch</strong>
+            <small>每 5 分钟只执行 git fetch --prune，更新远程跟踪引用；不会自动 Pull、Push 或 Merge。默认关闭。</small>
+          </span>
+        </label>
         {error ? (
           <AlertBox tone="error" title="同步操作失败">
             <div>{error.message}</div>

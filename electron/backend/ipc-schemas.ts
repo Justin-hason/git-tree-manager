@@ -268,6 +268,8 @@ export const IPC_ARG_PARSERS: Record<string, ArgParser> = {
     githubSyncOptionsSchema,
   ),
   'github:sync-execute': exact(githubRepoNameSchema, z.string().min(1).max(64)),
+  'github:sync-preferences': zeroArgs,
+  'github:sync-preferences-set': exact(z.boolean()),
 
   'logs:list': zeroArgs,
   'logs:clear': zeroArgs,

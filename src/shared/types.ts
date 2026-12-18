@@ -419,6 +419,10 @@ export interface GitHubSyncResult {
   analysis: GitHubSyncWorktreeAnalysis | null;
 }
 
+export interface GitHubSyncPreferences {
+  autoFetchEnabled: boolean;
+}
+
 export interface RepositoryInfo {
   id: string;
   name: string;
@@ -657,6 +661,8 @@ export interface RendererApi {
       options: { forceWithLease?: boolean },
     ): Promise<ApiResult<GitHubSyncPreview>>;
     executeSync(fullName: string, confirmationId: string): Promise<ApiResult<GitHubSyncResult>>;
+    syncPreferences(): Promise<ApiResult<GitHubSyncPreferences>>;
+    setSyncPreferences(enabled: boolean): Promise<ApiResult<GitHubSyncPreferences>>;
   };
   logs: {
     list(): Promise<ApiResult<OperationLog[]>>;

@@ -489,6 +489,11 @@ test('GitHubService auto-associates local clones and supports manual overrides',
     assert.equal(automatic.localRepositories.length, 1);
     assert.equal(automatic.localRepositories[0].worktrees.length, 1);
     assert.ok(automatic.nodes.some((node) => node.id === 'commit:local-only' && node.source === 'local'));
+    assert.deepEqual(await service.getSyncPreferences(), { autoFetchEnabled: false });
+    assert.deepEqual(await service.setSyncPreferences(true), { autoFetchEnabled: true });
+    assert.equal((await service.getAutoFetchRepositories()).length, 1);
+    assert.deepEqual(await service.setSyncPreferences(false), { autoFetchEnabled: false });
+    assert.equal((await service.getAutoFetchRepositories()).length, 0);
 
     const manuallyCleared = await service.setLocalAssociations('octo/demo', []);
     assert.equal(manuallyCleared.associationManual, true);

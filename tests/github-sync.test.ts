@@ -190,4 +190,18 @@ test('sync IPC schemas validate action, worktree path and force option', () => {
       (error: unknown) => error instanceof AppError && error.code === 'INVALID_IPC_ARGS',
     );
   }
+  assert.deepEqual(parseIpcArgs('github:sync-preferences', []), []);
+  assert.deepEqual(parseIpcArgs('github:sync-preferences-set', [true]), [true]);
+  assert.throws(
+    () => parseIpcArgs('github:sync-preferences-set', ['yes']),
+    (error: unknown) => error instanceof AppError && error.code === 'INVALID_IPC_ARGS',
+  );
+});
+
+test('automatic fetch preference only runs fetch and never pull/push/merge', async () => {
+  const syncState = state({ ahead: 1, behind: 1 });
+  const { service, calls } = syncFor(syncState);
+  assert.equal(await service.autoFetchRepository(repository), true);
+  assert.ok(calls.some((args) => args.includes('fetch') && args.includes('--prune')));
+  assert.equal(calls.some((args) => args.includes('pull') || args.includes('push') || args.includes('merge')), false);
 });

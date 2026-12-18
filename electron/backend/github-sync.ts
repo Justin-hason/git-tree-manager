@@ -135,6 +135,14 @@ export class GitHubSyncService {
     );
   }
 
+  async autoFetchRepository(repository: GitHubLocalRepository): Promise<boolean> {
+    const result = await this.git(
+      ['-C', repository.path, 'fetch', '--prune'],
+      { timeoutMs: 120_000, readOnly: false },
+    );
+    return result.ok;
+  }
+
   private async remoteNames(worktreePath: string): Promise<string[]> {
     const result = await this.git(['-C', worktreePath, 'remote']);
     return result.ok ? lines(result.stdout) : [];

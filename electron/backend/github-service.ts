@@ -14,6 +14,7 @@ import type {
   GitHubRepositoryGraph,
   GitHubRepoSummary,
   GitHubRepositoryDetail,
+  GitHubSyncPreferences,
   GitHubTag,
 } from '../../src/shared/types';
 import { AppError, toAppError } from './errors';
@@ -46,6 +47,7 @@ interface GitHubCacheFile {
   accessibleEtag: string | null;
   repositories: Record<string, CachedGitHubRepository>;
   manualAssociations: Record<string, string[]>;
+  autoFetchEnabled: boolean;
 }
 
 interface GitHubServiceOptions {
@@ -65,6 +67,7 @@ function emptyCache(): GitHubCacheFile {
     accessibleEtag: null,
     repositories: {},
     manualAssociations: {},
+    autoFetchEnabled: false,
   };
 }
 
@@ -136,6 +139,7 @@ export class GitHubService {
           repositories: parsed.repositories ?? {},
           accessibleRepos: Array.isArray(parsed.accessibleRepos) ? parsed.accessibleRepos : [],
           manualAssociations: parsed.manualAssociations ?? {},
+          autoFetchEnabled: parsed.autoFetchEnabled === true,
         };
         for (const entry of Object.values(this.cache.repositories)) {
           entry.historyMonths = Number.isFinite(entry.historyMonths) ? Math.min(60, Math.max(1, entry.historyMonths)) : 2;
@@ -633,5 +637,29 @@ export class GitHubService {
       if (cached) return { ...cached, fromCache: true, warning: appError.message };
       throw appError;
     }
+  }
+
+  async getSyncPreferences(): Promise<GitHubSyncPreferences> {
+    await this.ensureCache();
+    return { autoFetchEnabled: this.cache.autoFetchEnabled === true };
+  }
+
+  async setSyncPreferences(enabled: boolean): Promise<GitHubSyncPreferences> {
+    await this.ensureCache();
+    this.cache.autoFetchEnabled = Boolean(enabled);
+    await this.saveCache();
+    return { autoFetchEnabled: this.cache.autoFetchEnabled };
+  }
+
+  /** Schedules only remote-ref fetches; Pull/Push/Merge remain manual. */
+  async getAutoFetchRepositories(): Promise<GitHubLocalRepository[]> {
+    await this.ensureCache();
+    if (this.cache.autoFetchEnabled !== true) return [];
+    const unique = new Map<string, GitHubLocalRepository>();
+    for (const entry of Object.values(this.cache.repositories)) {
+      const { repositories } = await this.resolveLocalRepositories(entry.info.fullName);
+      for (const repository of repositories) unique.set(repository.id, repository);
+    }
+    return [...unique.values()];
   }
 }

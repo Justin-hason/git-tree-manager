@@ -4680,6 +4680,36 @@ kbd {
   line-height: 1.6;
 }
 
+.gh-sync-auto {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--border-soft);
+  border-radius: 10px;
+  background: var(--surface-2);
+  cursor: pointer;
+}
+
+.gh-sync-auto input {
+  margin-top: 2px;
+  accent-color: var(--gh-mint);
+}
+
+.gh-sync-auto span {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  color: var(--text-2);
+  font-size: 11px;
+}
+
+.gh-sync-auto small {
+  color: var(--text-4);
+  font-size: 10px;
+  line-height: 1.5;
+}
+
 .gh-sync-preview {
   display: flex;
   flex-direction: column;
