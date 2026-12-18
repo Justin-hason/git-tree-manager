@@ -2,6 +2,29 @@
 
 All notable changes to GitTree are documented in this file. The format follows [Keep a Changelog](https://keepachangelog.com/) and versions use [Semantic Versioning](https://semver.org/).
 
+## [1.4.0] — 2026-12-18
+
+_Task identity and cleanup reliability: persistent Worktree bindings, automatic path-change re-association, a global orphan-task panel, and a persistent cleanup queue. `schemaVersion` is now 3._
+
+### Added
+
+- **Worktree binding table.** `state.json` schema v3 stores `worktreeBindings` (repository, worktree ID, path, branch, main marker, active flag, last confirmation time). Every successful repository refresh reconciles bindings and backfills matching existing tasks; a v2 → v3 migration backs up the original file and keeps all existing data.
+- **Automatic task re-association.** The main worktree maps by role and linked worktrees map by a unique same-repository + same-branch match; unambiguous matches migrate task `worktreeId` values automatically. Ambiguous, detached, or legacy tasks are not guessed.
+- **Global task maintenance panel.** A topbar entry opens “任务维护”, listing orphan tasks with original binding information and offering manual target-worktree re-association or deletion.
+- **Persistent cleanup queue.** When Git deletion/prune succeeds but task cleanup cannot be persisted, the operation returns success with a non-fatal warning and records pending worktree cleanups (attempt count and last error). Retries run on startup, after successful repository refresh, and from a manual “立即重试” button; processing is idempotent.
+- **New IPC/preload APIs and validation.** `tasks:orphans`, `tasks:reassign`, `tasks:targets`, `tasks:cleanup-queue` and `tasks:cleanup-retry` are exposed with Zod argument schemas.
+
+### Fixed
+
+- **Path-moved task loss.** Tasks now follow their worktree when the path changes and a unique binding match exists, including after application restart; repository relocation no longer leaves only the main worktree handled.
+- **Misleading cleanup failures.** Git success followed by a task-state write failure no longer makes the user retry a deletion that would return `WORKTREE_NOT_FOUND`; pending cleanup is tracked and retried.
+- **Existing compatibility.** Task records keep the same structure and four statuses; schema v1/v2 data is migrated with backup, and v3 data is protected from older clients by read-only protection.
+
+### Testing
+
+- Backend tests extended to 58, including v2 → v3 migration, real Git worktree repair/path-move re-association, orphan listing/reassignment/deletion, cleanup warning persistence, manual/refresh/startup queue retries and new IPC validation.
+- E2E covers the global task-maintenance panel entry in addition to the task CRUD panel flow.
+
 ## [1.3.0] — 2026-12-18
 
 _Completes the Worktree task feature end to end: task management UI, preload and validated IPC channels. `schemaVersion` stays at 2; task data remains local to `data/state.json`._
