@@ -1,7 +1,7 @@
 {
   "name": "git-tree-manager",
   "productName": "GitTree",
-  "version": "1.4.0",
+  "version": "1.4.1",
   "description": "本地优先的 Git Worktree 图形化管理工具",
   "private": true,
   "type": "module",
@@ -18,7 +18,9 @@
     "test": "tsx --test tests/backend.test.ts",
     "test:e2e": "npm run build && node tests/e2e.mjs",
     "test:packaged": "node tests/packaged-smoke.mjs",
-    "package": "npm run build && node scripts/package.mjs"
+    "test:portable": "node tests/portable-smoke.mjs",
+    "package": "npm run build && node scripts/package.mjs",
+    "package:exe": "npm run build && node scripts/package-exe.mjs"
   },
   "dependencies": {
     "lucide-react": "^1.94.0",
@@ -33,10 +35,43 @@
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.1",
     "electron": "^45.8.1",
+    "electron-builder": "^26.18.0",
     "esbuild": "^0.28.2",
     "playwright-core": "^1.66.0",
     "tsx": "^4.23.16",
     "typescript": "^7.0.2",
     "vite": "^8.4.4"
+  },
+  "build": {
+    "appId": "com.gittree.manager",
+    "productName": "GitTree",
+    "directories": {
+      "output": "release/exe",
+      "buildResources": "build"
+    },
+    "files": [
+      "dist/**/*",
+      "dist-electron/**/*",
+      "package.json",
+      "!node_modules/**/*"
+    ],
+    "asar": true,
+    "npmRebuild": false,
+    "electronDist": "node_modules/electron/dist",
+    "win": {
+      "icon": "build/icon.ico",
+      "target": [
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "artifactName": "GitTree-${version}-win32-x64-portable.${ext}"
+    },
+    "portable": {
+      "artifactName": "GitTree-${version}-win32-x64-portable.${ext}"
+    }
   }
 }

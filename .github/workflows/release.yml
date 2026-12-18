@@ -59,6 +59,12 @@ jobs:
       - name: Smoke-test packaged executable
         run: npm run test:packaged
 
+      - name: Build single-file portable EXE
+        run: npm run package:exe
+
+      - name: Smoke-test portable EXE
+        run: npm run test:portable
+
       - name: Create zip archive and SHA256 checksum
         shell: pwsh
         run: |
@@ -73,9 +79,17 @@ jobs:
           Compress-Archive -Path $folder -DestinationPath $zip -CompressionLevel Optimal
           $hash = (Get-FileHash -Path $zip -Algorithm SHA256).Hash.ToLowerInvariant()
           "$hash  GitTree-$version-win32-x64.zip" | Set-Content -Path $sum -Encoding ascii
+          $portableSource = Get-ChildItem "release/exe" -Filter "GitTree-$version-win32-x64-portable.exe" | Select-Object -First 1
+          if (-not $portableSource) { throw "Portable EXE was not produced." }
+          $portable = "release/$($portableSource.Name)"
+          Copy-Item -Path $portableSource.FullName -Destination $portable -Force
+          $portableSum = "$portable.sha256"
+          $portableHash = (Get-FileHash -Path $portable -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$portableHash  $($portableSource.Name)" | Set-Content -Path $portableSum -Encoding ascii
           "ZIP_PATH=$zip" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
           "SUM_PATH=$sum" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
           Write-Host "SHA256: $hash"
+          Write-Host "Portable SHA256: $portableHash"
 
       - name: Upload release assets
         uses: actions/upload-artifact@v4
@@ -84,6 +98,8 @@ jobs:
           path: |
             release/GitTree-*-win32-x64.zip
             release/GitTree-*-win32-x64.zip.sha256
+            release/GitTree-*-win32-x64-portable.exe
+            release/GitTree-*-win32-x64-portable.exe.sha256
           if-no-files-found: error
           retention-days: 3
 
@@ -110,6 +126,10 @@ jobs:
           $version = $env:TAG.TrimStart('v')
           $zip = "release-assets/GitTree-$version-win32-x64.zip"
           $sum = "$zip.sha256"
+          $portable = "release-assets/GitTree-$version-win32-x64-portable.exe"
+          $portableSum = "$portable.sha256"
           if (-not (Test-Path $zip)) { throw "Release zip was not downloaded." }
           if (-not (Test-Path $sum)) { throw "Release checksum was not downloaded." }
-          gh release create $env:TAG $zip $sum --title "GitTree $env:TAG" --generate-notes
+          if (-not (Test-Path $portable)) { throw "Portable EXE was not downloaded." }
+          if (-not (Test-Path $portableSum)) { throw "Portable checksum was not downloaded." }
+          gh release create $env:TAG $zip $sum $portable $portableSum --title "GitTree $env:TAG" --generate-notes

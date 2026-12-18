@@ -17,10 +17,11 @@ app.setName('GitTree');
 // "data" directory beside the executable (or inside the project in development). GIT_TREE_DATA_DIR
 // overrides the location for tests and advanced setups.
 const rawDataDir = process.env.GIT_TREE_DATA_DIR?.trim();
+const portableDir = process.env.PORTABLE_EXECUTABLE_DIR?.trim();
 const dataDir = rawDataDir
   ? path.resolve(rawDataDir)
   : app.isPackaged
-    ? path.join(path.dirname(app.getPath('exe')), 'data')
+    ? path.join(portableDir ? path.resolve(portableDir) : path.dirname(app.getPath('exe')), 'data')
     : path.join(app.getAppPath(), '.runtime');
 let dataDirInitError: unknown = null;
 try {

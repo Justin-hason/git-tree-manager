@@ -46,6 +46,8 @@ jobs:
         run: |
           npm run package
           npm run test:packaged
+          npm run package:exe
+          npm run test:portable
 
       - name: Upload E2E screenshots
         if: always()
