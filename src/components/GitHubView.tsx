@@ -18,6 +18,7 @@ import type {
   GitHubAccessibleRepos,
   GitHubAccountStatus,
   GitHubAddedRepository,
+  GitHubLocalRepository,
   GitHubRepositoryDetail,
   GitHubRepositoryGraph,
   GitHubRepoSummary,
@@ -86,6 +87,11 @@ export function GitHubView() {
   const [graph, setGraph] = useState<GitHubRepositoryGraph | null>(null);
   const [graphLoading, setGraphLoading] = useState(false);
   const [historyBusy, setHistoryBusy] = useState(false);
+  const [localModalOpen, setLocalModalOpen] = useState(false);
+  const [allLocalRepos, setAllLocalRepos] = useState<GitHubLocalRepository[]>([]);
+  const [selectedLocalIds, setSelectedLocalIds] = useState<Set<string>>(new Set());
+  const [localLoading, setLocalLoading] = useState(false);
+  const [localSaving, setLocalSaving] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<AppErrorInfo | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -245,6 +251,37 @@ export function GitHubView() {
       setError(toErrorInfo(historyError));
     } finally {
       setHistoryBusy(false);
+    }
+  };
+
+  const openLocalModal = async () => {
+    setLocalModalOpen(true);
+    setLocalLoading(true);
+    setError(null);
+    try {
+      const all = await call(window.gtm.github.localRepositories());
+      setAllLocalRepos(all);
+      setSelectedLocalIds(new Set((graph?.localRepositories ?? []).map((repo) => repo.id)));
+    } catch (localError) {
+      setError(toErrorInfo(localError));
+    } finally {
+      setLocalLoading(false);
+    }
+  };
+
+  const saveLocalAssociations = async () => {
+    if (!detail || localSaving) return;
+    setLocalSaving(true);
+    setError(null);
+    try {
+      const next = await call(window.gtm.github.setLocalAssociations(detail.info.fullName, [...selectedLocalIds]));
+      setGraph(next);
+      setLocalModalOpen(false);
+      setNotice('本地仓库关联已保存；版本图中的提交来源已更新。');
+    } catch (localError) {
+      setError(toErrorInfo(localError));
+    } finally {
+      setLocalSaving(false);
     }
   };
 
@@ -503,6 +540,54 @@ export function GitHubView() {
                 onLoadHistory={loadHistory}
               />
 
+              <section className="gh-section gh-local-section">
+                <div className="gh-section-head">
+                  <div>
+                    <span className="eyebrow">LOCAL REPOSITORIES</span>
+                    <h3>关联的本地仓库</h3>
+                  </div>
+                  <div className="gh-local-actions">
+                    <span className="section-count">
+                      {graph?.localRepositories.length ?? 0} 个克隆
+                      {graph?.associationManual ? ' · 手动关联' : graph && graph.localRepositories.length > 0 ? ' · 自动匹配' : ''}
+                    </span>
+                    <button type="button" className="btn btn-secondary btn-sm" onClick={() => void openLocalModal()} data-testid="github-local-manage">
+                      管理关联
+                    </button>
+                  </div>
+                </div>
+                {!graph || graph.localRepositories.length === 0 ? (
+                  <div className="gh-empty-inline">
+                    尚未关联本地 Git 仓库。GitTree 会根据 Remote URL 自动匹配；匹配失败时可在“管理关联”中手动指定。
+                  </div>
+                ) : (
+                  <div className="gh-local-list">
+                    {graph.localRepositories.map((repo) => (
+                      <div className="gh-local-row" key={repo.id}>
+                        <div className="gh-local-text">
+                          <strong>{repo.name}</strong>
+                          <span title={repo.path}>{repo.path}</span>
+                          <div className="gh-local-meta">
+                            {repo.githubRepositories.length > 0 ? repo.githubRepositories.join('、') : repo.remotes.join('、') || '未配置 Remote'}
+                          </div>
+                        </div>
+                        <div className="gh-local-worktrees">
+                          {repo.worktrees.length === 0 ? (
+                            <span className="gh-node-muted">未读取到 Worktree</span>
+                          ) : (
+                            repo.worktrees.map((worktree) => (
+                              <span className="gh-worktree-chip" key={worktree.path} title={worktree.path}>
+                                {worktree.isMain ? '主工作区' : worktree.branch || '游离 HEAD'}
+                              </span>
+                            ))
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </section>
+
               <div className="gh-summary-grid">
                 <div className="gh-summary-card">
                   <span className="eyebrow">RELEASES</span>
@@ -645,6 +730,68 @@ export function GitHubView() {
                         {already ? '已添加' : '添加'}
                       </button>
                     </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        </Modal>
+      ) : null}
+
+      {localModalOpen ? (
+        <Modal
+          title="管理本地仓库关联"
+          eyebrow="选择属于这个 GitHub 仓库的本地克隆"
+          icon={GitBranch}
+          size="lg"
+          onClose={() => {
+            if (!localSaving) setLocalModalOpen(false);
+          }}
+          footer={
+            <>
+              <button type="button" className="btn btn-secondary" onClick={() => setLocalModalOpen(false)} disabled={localSaving}>
+                取消
+              </button>
+              <button type="button" className="btn btn-primary" onClick={() => void saveLocalAssociations()} disabled={localSaving || localLoading} data-testid="github-local-save">
+                {localSaving ? '正在保存…' : '保存关联'}
+              </button>
+            </>
+          }
+        >
+          <div className="gh-local-modal" data-testid="github-local-modal">
+            <p className="gh-token-hint">
+              一个 GitHub 仓库可以关联多个本地克隆；每个本地仓库的 Worktree 状态相互独立。取消全部勾选会保存为“手动无关联”，不会删除任何本地仓库或文件。
+            </p>
+            {localLoading ? (
+              <div className="gh-browse-loading"><Loader2 size={18} className="spin" /> 正在读取本地仓库…</div>
+            ) : allLocalRepos.length === 0 ? (
+              <div className="gh-empty-inline">本地模块还没有仓库，请先在“本地仓库”页面添加仓库。</div>
+            ) : (
+              <div className="gh-local-option-list">
+                {allLocalRepos.map((repo) => {
+                  const checked = selectedLocalIds.has(repo.id);
+                  return (
+                    <label className="gh-local-option" key={repo.id}>
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={() =>
+                          setSelectedLocalIds((previous) => {
+                            const next = new Set(previous);
+                            if (next.has(repo.id)) next.delete(repo.id);
+                            else next.add(repo.id);
+                            return next;
+                          })
+                        }
+                      />
+                      <span className="gh-local-option-text">
+                        <strong>{repo.name}</strong>
+                        <span>{repo.path}</span>
+                        <small>
+                          {repo.worktrees.length} 个 Worktree · {repo.githubRepositories.length > 0 ? repo.githubRepositories.join('、') : repo.remotes.join('、') || '未配置 Remote'}
+                        </small>
+                      </span>
+                    </label>
                   );
                 })}
               </div>

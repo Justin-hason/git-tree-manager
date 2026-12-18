@@ -66,6 +66,7 @@ export function GitHubGraphView({
   const [zoom, setZoom] = useState(1);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [visibleBranches, setVisibleBranches] = useState<Set<string>>(new Set());
+  const [sourceFilter, setSourceFilter] = useState<'all' | 'remote' | 'local' | 'both'>('all');
   const scrollerRef = useRef<HTMLDivElement>(null);
   const dragRef = useRef<{ x: number; y: number; left: number; top: number } | null>(null);
 
@@ -111,7 +112,13 @@ export function GitHubGraphView({
     for (const node of commitNodes) {
       if (node.sha && !laneBySha.has(node.sha)) {
         const lane = nextLane++;
-        laneBySha.set(node.sha, lane);
+        let sha = node.sha;
+        let guard = 0;
+        while (sha && includedShas.has(sha) && !laneBySha.has(sha) && guard < 20_000) {
+          laneBySha.set(sha, lane);
+          sha = commitBySha.get(sha)?.parents[0] ?? '';
+          guard += 1;
+        }
         highestLane = Math.max(highestLane, lane);
       }
     }
@@ -181,6 +188,16 @@ export function GitHubGraphView({
     if (node?.type === 'branch') return visibleBranches.has(String(node.ref));
     return true;
   };
+  const nodeVisible = (node: GitHubGraphNode) => {
+    if (!branchFiltered(node.id)) return false;
+    if (sourceFilter === 'all') return true;
+    if (node.type !== 'commit' && node.type !== 'merge') return true;
+    return node.source === sourceFilter;
+  };
+  const localRepositoryNames = (ids: string[] | undefined): string[] =>
+    (ids ?? [])
+      .map((id) => graph.localRepositories.find((repo) => repo.id === id)?.name ?? id)
+      .filter(Boolean);
   const nextHistory = graph.historyMonths < 6 ? 6 : graph.historyMonths < 12 ? 12 : graph.historyMonths < 24 ? 24 : 60;
 
   const scrollToLatest = () => {
@@ -240,8 +257,37 @@ export function GitHubGraphView({
             </button>
           );
         })}
-        <span className="gh-source-legend"><i className="gh-source-dot" /> 远程提交（本地融合将在阶段 4 接入）</span>
+        <span className="gh-source-legend"><i className="gh-source-dot" /> 来源筛选作用于 Commit / Merge 节点</span>
       </div>
+
+      <div className="gh-source-filters" aria-label="提交来源筛选">
+        <span>来源</span>
+        {([
+          ['all', '全部'],
+          ['remote', '远程独有'],
+          ['local', '本地独有'],
+          ['both', '共有'],
+        ] as const).map(([value, label]) => (
+          <button
+            key={value}
+            type="button"
+            className={`gh-branch-chip ${sourceFilter === value ? 'is-active' : ''}`}
+            onClick={() => setSourceFilter(value)}
+            aria-pressed={sourceFilter === value}
+          >
+            {label}
+          </button>
+        ))}
+        <span className="gh-source-legend">
+          本地仓库 {graph.localRepositories.length} 个{graph.associationManual ? ' · 手动关联' : graph.localRepositories.length > 0 ? ' · 自动关联' : ''}
+        </span>
+      </div>
+
+      {graph.localWarnings.length > 0 ? (
+        <AlertBox tone="warning" title="部分本地仓库历史未能读取">
+          <div>{graph.localWarnings.join('；')}</div>
+        </AlertBox>
+      ) : null}
 
       <div className="gh-graph-shell">
         <div
@@ -279,7 +325,9 @@ export function GitHubGraphView({
           >
             <g>
               {graph.edges.map((edge) => {
-                if (!branchFiltered(edge.from) || !branchFiltered(edge.to)) return null;
+                const fromNode = nodeById.get(edge.from);
+                const toNode = nodeById.get(edge.to);
+                if (!fromNode || !toNode || !nodeVisible(fromNode) || !nodeVisible(toNode)) return null;
                 const from = layout.positions.get(edge.from);
                 const to = layout.positions.get(edge.to);
                 if (!from || !to) return null;
@@ -299,7 +347,7 @@ export function GitHubGraphView({
               })}
             </g>
             {graph.nodes.map((node) => {
-              if (!branchFiltered(node.id)) return null;
+              if (!nodeVisible(node)) return null;
               const position = layout.positions.get(node.id);
               if (!position) return null;
               const selected = selectedNode?.id === node.id;
@@ -309,7 +357,7 @@ export function GitHubGraphView({
                 <g
                   key={node.id}
                   data-graph-node={node.id}
-                  className={`gh-node gh-node-${node.type} ${selected ? 'is-selected' : ''}`}
+                  className={`gh-node gh-node-${node.type} gh-node-source-${node.source} ${selected ? 'is-selected' : ''}`}
                   transform={`translate(${position.x} ${position.y})`}
                   onClick={(event) => {
                     event.stopPropagation();
@@ -369,7 +417,14 @@ export function GitHubGraphView({
                     <InfoRow label="作者">{selectedCommit.authorLogin || selectedCommit.authorName || '未知'}</InfoRow>
                     <InfoRow label="提交时间">{selectedCommit.committedAt ? new Date(selectedCommit.committedAt).toLocaleString() : '未知'}</InfoRow>
                     <InfoRow label="父提交">{selectedCommit.parents.length > 0 ? selectedCommit.parents.map((sha) => shortHash(sha)).join('、') : '无'}</InfoRow>
-                    <InfoRow label="来源"><span className="badge badge-neutral">远程</span></InfoRow>
+                    <InfoRow label="来源">
+                      <span className="badge badge-neutral">
+                        {selectedNode.source === 'both' ? '远程 + 本地' : selectedNode.source === 'local' ? '本地独有' : '远程'}
+                      </span>
+                      {localRepositoryNames(selectedNode.localRepositoryIds).length > 0
+                        ? ` · ${localRepositoryNames(selectedNode.localRepositoryIds).join('、')}`
+                        : ''}
+                    </InfoRow>
                   </>
                 ) : null}
                 {selectedRelease ? (

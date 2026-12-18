@@ -7,6 +7,7 @@ import type {
   GitHubRepositoryDetail,
   GitHubRepositoryGraph,
 } from '../../src/shared/types';
+import type { GitHubLocalCommit } from './github-local';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -20,14 +21,15 @@ function firstLine(message: string, max = 72): string {
   return line.length > max ? `${line.slice(0, max - 1)}…` : line;
 }
 
-function makeNode(node: Omit<GitHubGraphNode, 'source'>): GitHubGraphNode {
-  return { ...node, source: 'remote' };
+function makeNode(node: Omit<GitHubGraphNode, 'source'> & { source?: GitHubGraphNode['source'] }): GitHubGraphNode {
+  return { ...node, source: node.source ?? 'remote' };
 }
 
 export function buildGitHubGraph(
   detail: GitHubRepositoryDetail,
   historyMonths: number,
   generatedAt: string,
+  local?: { commits?: GitHubLocalCommit[] },
 ): GitHubRepositoryGraph {
   const months = Math.min(60, Math.max(1, Math.round(historyMonths)));
   const nodes: GitHubGraphNode[] = [];
@@ -38,6 +40,7 @@ export function buildGitHubGraph(
   const latestCandidates = [
     dateValue(detail.info.pushedAt),
     ...detail.commits.map((commit) => dateValue(commit.committedAt ?? commit.authoredAt)),
+    ...(local?.commits ?? []).map((commit) => dateValue(commit.committedAt ?? commit.authoredAt)),
   ].filter((value) => Number.isFinite(value));
   const latest =
     latestCandidates.length > 0
@@ -52,8 +55,24 @@ export function buildGitHubGraph(
     if (inWindow(commitDate(commit))) includedCommits.set(commit.sha, commit);
   }
 
+  const localPresence = new Map<string, Set<string>>();
+  const localOnly = new Map<string, { commit: GitHubLocalCommit; repositoryIds: Set<string> }>();
+  for (const commit of local?.commits ?? []) {
+    if (!inWindow(dateValue(commit.committedAt ?? commit.authoredAt))) continue;
+    if (includedCommits.has(commit.sha)) {
+      const set = localPresence.get(commit.sha) ?? new Set<string>();
+      set.add(commit.repositoryId);
+      localPresence.set(commit.sha, set);
+    } else {
+      const existing = localOnly.get(commit.sha);
+      if (existing) existing.repositoryIds.add(commit.repositoryId);
+      else localOnly.set(commit.sha, { commit, repositoryIds: new Set([commit.repositoryId]) });
+    }
+  }
+
   for (const commit of includedCommits.values()) {
     const isMerge = commit.parents.length > 1;
+    const localIds = [...(localPresence.get(commit.sha) ?? [])];
     nodes.push(
       makeNode({
         id: `commit:${commit.sha}`,
@@ -64,14 +83,35 @@ export function buildGitHubGraph(
         date: commit.committedAt ?? commit.authoredAt,
         sha: commit.sha,
         ref: commit.sha,
+        source: localIds.length > 0 ? 'both' : 'remote',
+        ...(localIds.length > 0 ? { localRepositoryIds: localIds } : {}),
+      }),
+    );
+  }
+  for (const { commit, repositoryIds } of localOnly.values()) {
+    const isMerge = commit.parents.length > 1;
+    nodes.push(
+      makeNode({
+        id: `commit:${commit.sha}`,
+        type: isMerge ? 'merge' : 'commit',
+        level: isMerge ? 2 : 3,
+        label: firstLine(commit.message) || commit.sha.slice(0, 7),
+        sublabel: commit.authorName || null,
+        date: commit.committedAt ?? commit.authoredAt,
+        sha: commit.sha,
+        ref: commit.sha,
+        source: 'local',
+        localRepositoryIds: [...repositoryIds],
       }),
     );
   }
 
   let missingParents = 0;
-  for (const commit of includedCommits.values()) {
+  const allCommitShas = new Set([...includedCommits.keys(), ...localOnly.keys()]);
+  const allIncludedCommits = [...includedCommits.values(), ...[...localOnly.values()].map((entry) => entry.commit)];
+  for (const commit of allIncludedCommits) {
     for (const parent of commit.parents) {
-      if (includedCommits.has(parent)) {
+      if (allCommitShas.has(parent)) {
         edges.push({
           id: `parent:${parent}->${commit.sha}`,
           from: `commit:${parent}`,
@@ -182,5 +222,8 @@ export function buildGitHubGraph(
     nodes,
     edges: edges.filter((edge) => nodeIds.has(edge.from) && nodeIds.has(edge.to)),
     missingParents,
+    localRepositories: [],
+    associationManual: false,
+    localWarnings: [],
   };
 }

@@ -250,6 +250,11 @@ export const IPC_ARG_PARSERS: Record<string, ArgParser> = {
   'github:repo-refresh': exact(githubRepoNameSchema),
   'github:graph': exact(githubRepoNameSchema),
   'github:history': exact(githubRepoNameSchema, z.number().int().min(1).max(60)),
+  'github:local-repos': zeroArgs,
+  'github:associations-set': exact(
+    githubRepoNameSchema,
+    z.array(z.string().trim().min(1).max(200)).max(100),
+  ),
 
   'logs:list': zeroArgs,
   'logs:clear': zeroArgs,

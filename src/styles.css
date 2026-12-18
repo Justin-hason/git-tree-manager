@@ -4114,6 +4114,134 @@ kbd {
   background: var(--gh-mint);
 }
 
+.gh-source-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  margin: -2px 0 8px;
+  color: var(--text-4);
+  font-size: 10.5px;
+}
+
+.gh-local-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.gh-local-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.gh-local-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 9px 11px;
+  border: 1px solid var(--border-soft);
+  border-radius: 12px;
+  background: var(--surface-2);
+}
+
+.gh-local-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  font-size: 10.5px;
+}
+
+.gh-local-text strong {
+  font-size: 12px;
+}
+
+.gh-local-text > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-3);
+}
+
+.gh-local-meta {
+  color: var(--text-4);
+  font-size: 10px;
+}
+
+.gh-local-worktrees {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 4px;
+  min-width: 0;
+}
+
+.gh-worktree-chip {
+  max-width: 150px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 3px 7px;
+  border-radius: 999px;
+  color: var(--gh-mint);
+  background: var(--gh-mint-soft);
+  font-size: 9.5px;
+}
+
+.gh-local-modal {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.gh-local-option-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 380px;
+  overflow: auto;
+}
+
+.gh-local-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 9px 10px;
+  border: 1px solid var(--border-soft);
+  border-radius: 11px;
+  background: var(--surface-2);
+  cursor: pointer;
+}
+
+.gh-local-option input {
+  margin-top: 3px;
+  accent-color: var(--gh-pink);
+}
+
+.gh-local-option-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  font-size: 11px;
+}
+
+.gh-local-option-text > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-3);
+  font-size: 10.5px;
+}
+
+.gh-local-option-text small {
+  color: var(--text-4);
+  font-size: 10px;
+}
+
 .gh-graph-shell {
   display: flex;
   gap: 10px;

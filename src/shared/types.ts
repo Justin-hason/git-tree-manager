@@ -279,6 +279,22 @@ export interface GitHubRepositoryDetail {
   pullRequests: GitHubPullRequest[];
 }
 
+export interface GitHubLocalWorktree {
+  path: string;
+  branch: string | null;
+  headSha: string | null;
+  isMain: boolean;
+}
+
+export interface GitHubLocalRepository {
+  id: string;
+  name: string;
+  path: string;
+  remotes: string[];
+  githubRepositories: string[];
+  worktrees: GitHubLocalWorktree[];
+}
+
 export type GitHubGraphNodeType = 'release' | 'tag' | 'branch' | 'pr' | 'merge' | 'commit';
 export type GitHubCommitSource = 'remote' | 'local' | 'both';
 
@@ -292,6 +308,7 @@ export interface GitHubGraphNode {
   sha: string | null;
   ref: string | number | null;
   source: GitHubCommitSource;
+  localRepositoryIds?: string[];
 }
 
 export interface GitHubGraphEdge {
@@ -309,6 +326,9 @@ export interface GitHubRepositoryGraph {
   nodes: GitHubGraphNode[];
   edges: GitHubGraphEdge[];
   missingParents: number;
+  localRepositories: GitHubLocalRepository[];
+  associationManual: boolean;
+  localWarnings: string[];
 }
 
 export interface RepositoryInfo {
@@ -537,6 +557,8 @@ export interface RendererApi {
     refreshRepository(fullName: string): Promise<ApiResult<GitHubRepositoryDetail>>;
     graph(fullName: string): Promise<ApiResult<GitHubRepositoryGraph>>;
     loadHistory(fullName: string, months: number): Promise<ApiResult<GitHubRepositoryGraph>>;
+    localRepositories(): Promise<ApiResult<GitHubLocalRepository[]>>;
+    setLocalAssociations(fullName: string, repoIds: string[]): Promise<ApiResult<GitHubRepositoryGraph>>;
   };
   logs: {
     list(): Promise<ApiResult<OperationLog[]>>;

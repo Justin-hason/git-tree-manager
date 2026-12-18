@@ -2,6 +2,16 @@
 
 All notable changes to GitTree are documented in this file. The format follows [Keep a Changelog](https://keepachangelog.com/) and versions use [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- **Local/remote commit fusion (phase 4 core).** GitHub repositories now auto-associate local clones by parsing GitHub HTTPS/SSH/git remote URLs; manual override is persisted in the GitHub cache. A GitHub repository can map to multiple local clones and all of their Worktrees are listed independently.
+- **Fused graph sources.** Local history is read read-only through the existing Git CLI runner; identical SHAs are deduplicated and marked remote / local / both. Local-only commits and their parent topology are included in the same version graph, with a source filter, source labels in node details, local association panel and manual association modal.
+- **Tests.** Remote URL parsing, local-only commit fusion, source deduplication and service auto/manual association overrides.
+
+_Phases 5 (manual sync and risk confirmation) and 6 (full visual redesign/performance) remain in progress._
+
 ## [1.5.0] — 2026-12-18
 
 ### Added

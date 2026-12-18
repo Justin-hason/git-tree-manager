@@ -7,6 +7,7 @@ import { AppError } from '../electron/backend/errors';
 import { GitHubClient, type GitHubFetch } from '../electron/backend/github-client';
 import { GitHubService } from '../electron/backend/github-service';
 import { buildGitHubGraph } from '../electron/backend/github-graph';
+import { parseGitHubRemoteUrl } from '../electron/backend/github-local';
 import { parseIpcArgs } from '../electron/backend/ipc-schemas';
 import {
   createSafeStorageVault,
@@ -363,6 +364,112 @@ test('version graph builder merges topology, tags/releases, branches, PRs and ti
   assert.ok(wider.nodes.some((item) => item.id === 'branch:old'));
   assert.ok(wider.nodes.some((item) => item.id === 'pr:1'));
   assert.equal(wider.historyMonths, 6);
+});
+
+test('GitHub remote URL parser accepts HTTPS, SSH and git protocol forms', () => {
+  assert.equal(parseGitHubRemoteUrl('https://github.com/Octo/Demo.git'), 'Octo/Demo');
+  assert.equal(parseGitHubRemoteUrl('https://user@github.com/Octo/Demo/'), 'Octo/Demo');
+  assert.equal(parseGitHubRemoteUrl('git@github.com:Octo/Demo.git'), 'Octo/Demo');
+  assert.equal(parseGitHubRemoteUrl('ssh://git@github.com/Octo/Demo.git'), 'Octo/Demo');
+  assert.equal(parseGitHubRemoteUrl('git://github.com/Octo/Demo'), 'Octo/Demo');
+  assert.equal(parseGitHubRemoteUrl('https://gitlab.com/Octo/Demo.git'), null);
+  assert.equal(parseGitHubRemoteUrl(''), null);
+});
+
+test('version graph fuses local-only commits and marks shared SHAs without duplicates', () => {
+  const detail = {
+    info: {
+      id: 1,
+      fullName: 'octo/demo',
+      owner: 'octo',
+      name: 'demo',
+      description: 'Demo',
+      defaultBranch: 'main',
+      stars: 1,
+      forks: 0,
+      pushedAt: '2026-12-18T10:00:00Z',
+      updatedAt: '2026-12-18T10:00:00Z',
+      language: 'TypeScript',
+      htmlUrl: '',
+      private: false,
+    },
+    addedAt: '2026-12-18T10:00:00Z',
+    lastSyncAt: '2026-12-18T10:00:00Z',
+    fromCache: true,
+    releases: [],
+    tags: [],
+    branches: [{ name: 'main', commitSha: 'c1', protected: true }],
+    commits: [
+      { sha: 'c1', message: 'remote', authorLogin: 'octo', authorName: 'Octo', authoredAt: '2026-12-01T00:00:00Z', committedAt: '2026-12-01T00:00:00Z', htmlUrl: '', parents: [] },
+    ],
+    pullRequests: [],
+  };
+  const localCommit = (sha: string, parents: string[], date: string, repositoryId: string) => ({
+    sha, parents, message: `local ${sha}`, authorName: 'Octo', authoredAt: date, committedAt: date, repositoryId,
+  });
+  const fused = buildGitHubGraph(detail as never, 2, '2026-12-18T12:00:00Z', {
+    commits: [
+      localCommit('c1', [], '2026-12-01T00:00:00Z', 'local-a'),
+      localCommit('c5', ['c1'], '2026-12-16T00:00:00Z', 'local-a'),
+      localCommit('c5', ['c1'], '2026-12-16T00:00:00Z', 'local-b'),
+      localCommit('c6', ['missing-local-parent'], '2026-12-17T00:00:00Z', 'local-a'),
+    ],
+  });
+  const c1 = fused.nodes.find((node) => node.id === 'commit:c1');
+  const c5 = fused.nodes.find((node) => node.id === 'commit:c5');
+  const c6 = fused.nodes.find((node) => node.id === 'commit:c6');
+  assert.equal(c1?.source, 'both');
+  assert.deepEqual(c1?.localRepositoryIds, ['local-a']);
+  assert.equal(fused.nodes.filter((node) => node.sha === 'c5').length, 1);
+  assert.equal(c5?.source, 'local');
+  assert.deepEqual(c5?.localRepositoryIds?.sort(), ['local-a', 'local-b']);
+  assert.ok(fused.edges.some((edge) => edge.from === 'commit:c1' && edge.to === 'commit:c5'));
+  assert.ok(c6);
+  assert.equal(fused.missingParents, 1);
+});
+
+test('GitHubService auto-associates local clones and supports manual overrides', async () => {
+  const dir = fs.mkdtempSync(path.join(path.dirname(projectRoot), '.gittree-github-local-test-'));
+  const vault = new MemoryVault();
+  const mock = createMockFetch();
+  let now = new Date('2026-12-18T12:00:00.000Z');
+  const localRepository = {
+    id: 'local-a',
+    name: 'demo-clone',
+    path: 'C:\\work\\demo',
+    remotes: ['https://github.com/octo/demo.git'],
+    githubRepositories: ['octo/demo'],
+    worktrees: [{ path: 'C:\\work\\demo', branch: 'main', headSha: 'sha-1', isMain: true }],
+  };
+  const provider = {
+    listRepositories: async () => [localRepository],
+    readCommits: async (repo: typeof localRepository) => [
+      { sha: 'local-only', parents: ['sha-1'], message: 'Local commit', authorName: 'Octo', authoredAt: '2026-12-18T09:00:00.000Z', committedAt: '2026-12-18T09:00:00.000Z', repositoryId: repo.id },
+    ],
+  };
+  const service = new GitHubService({ dataDir: dir, vault, fetchImpl: mock.fetchImpl, localProvider: provider, now: () => now });
+  try {
+    await service.connect('ghp_test_token');
+    await service.addRepository('octo/demo');
+    const automatic = await service.getRepositoryGraph('octo/demo');
+    assert.equal(automatic.associationManual, false);
+    assert.equal(automatic.localRepositories.length, 1);
+    assert.equal(automatic.localRepositories[0].worktrees.length, 1);
+    assert.ok(automatic.nodes.some((node) => node.id === 'commit:local-only' && node.source === 'local'));
+
+    const manuallyCleared = await service.setLocalAssociations('octo/demo', []);
+    assert.equal(manuallyCleared.associationManual, true);
+    assert.equal(manuallyCleared.localRepositories.length, 0);
+    assert.equal((await service.getRepositoryGraph('octo/demo')).localRepositories.length, 0);
+
+    const manual = await service.setLocalAssociations('octo/demo', ['local-a', 'unknown-id']);
+    assert.equal(manual.associationManual, true);
+    assert.deepEqual(manual.localRepositories.map((repo) => repo.id), ['local-a']);
+    assert.equal((await service.listLocalRepositories()).length, 1);
+    now = new Date('2026-12-18T12:10:00.000Z');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test('GitHub IPC schemas accept owner/repo and reject malformed repository names or tokens', () => {

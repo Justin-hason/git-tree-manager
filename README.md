@@ -4,7 +4,7 @@ GitTree 是一款本地优先的 Windows 桌面应用，把 Git Worktree 的常�
 
 当前版本：**v1.5.0**（变更见 [CHANGELOG.md](CHANGELOG.md)）。v1.5.0 新增 GitHub 项目管理（PAT 安全存储、仓库接入、本地缓存、增量更新）与版本演进图核心；v1.4.1 在 v1.4.0 的任务数据完整性基础上新增单文件便携 EXE 发行包。
 
-> GitHub 项目管理的本地/远程提交融合、手动同步与完整视觉打磨仍在后续阶段推进；当前版本已经可以安全接入真实 GitHub 仓库并查看版本演进图。
+> `main` 分支正在推进 GitHub 本地/远程提交融合；手动同步与完整视觉打磨仍在后续阶段。当前发布版本已经可以安全接入真实 GitHub 仓库并查看版本演进图。
 
 ![工作区总览](screenshots/03-worktrees-light.png)
 
@@ -328,7 +328,7 @@ scripts/
 
 ```powershell
 npm run typecheck      # TypeScript 严格检查
-npm test               # 65 项后端/任务/GitHub/安全/迁移测试
+npm test               # 68 项后端/任务/GitHub/安全/迁移测试
 npm run build          # 构建渲染层与主进程（生产 HTML 会注入 CSP）
 npm run test:e2e       # 重新构建并用 Playwright 驱动真实 Electron + 截图
 npm run package        # 生成 release/GitTree-win32-x64 便携版
@@ -339,7 +339,7 @@ npm run test:portable  # 冒烟测试单文件便携 EXE（校验数据落在 ex
 
 当前验证结果：
 
-- 后端、任务与 GitHub 测试：**65 项全部通过**
+- 后端、任务与 GitHub 测试：**68 项全部通过**
   - 环境检测、Git 2.36.0 最低版本判断及 `GIT_VERSION` 阻止逻辑
   - 仓库导入、重定位、移除不删除文件
   - 预览冲突、三类 Worktree 创建、状态解析、分支列表/合并/占用/跟踪、查询取消、分支切换

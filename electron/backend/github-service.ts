@@ -7,6 +7,7 @@ import type {
   GitHubAddedRepository,
   GitHubBranch,
   GitHubCommit,
+  GitHubLocalRepository,
   GitHubPullRequest,
   GitHubRelease,
   GitHubRepositoryGraph,
@@ -17,6 +18,7 @@ import type {
 import { AppError, toAppError } from './errors';
 import { GitHubClient, type GitHubFetch } from './github-client';
 import { buildGitHubGraph } from './github-graph';
+import type { GitHubLocalCommit, GitHubLocalProvider } from './github-local';
 import type { GitHubTokenVault } from './github-vault';
 
 interface CachedGitHubRepository {
@@ -41,12 +43,14 @@ interface GitHubCacheFile {
   accessibleFetchedAt: string | null;
   accessibleEtag: string | null;
   repositories: Record<string, CachedGitHubRepository>;
+  manualAssociations: Record<string, string[]>;
 }
 
 interface GitHubServiceOptions {
   dataDir: string;
   vault: GitHubTokenVault;
   fetchImpl: GitHubFetch;
+  localProvider?: GitHubLocalProvider;
   now?: () => Date;
 }
 
@@ -58,6 +62,7 @@ function emptyCache(): GitHubCacheFile {
     accessibleFetchedAt: null,
     accessibleEtag: null,
     repositories: {},
+    manualAssociations: {},
   };
 }
 
@@ -97,6 +102,7 @@ export class GitHubService {
   private readonly dataDir: string;
   private readonly vault: GitHubTokenVault;
   private readonly fetchImpl: GitHubFetch;
+  private readonly localProvider?: GitHubLocalProvider;
   private readonly now: () => Date;
   private readonly cachePath: string;
   private cache: GitHubCacheFile = emptyCache();
@@ -107,6 +113,7 @@ export class GitHubService {
     this.dataDir = options.dataDir;
     this.vault = options.vault;
     this.fetchImpl = options.fetchImpl;
+    this.localProvider = options.localProvider;
     this.now = options.now ?? (() => new Date());
     this.cachePath = path.join(this.dataDir, 'github-cache.json');
   }
@@ -126,6 +133,7 @@ export class GitHubService {
           ...parsed,
           repositories: parsed.repositories ?? {},
           accessibleRepos: Array.isArray(parsed.accessibleRepos) ? parsed.accessibleRepos : [],
+          manualAssociations: parsed.manualAssociations ?? {},
         };
         for (const entry of Object.values(this.cache.repositories)) {
           entry.historyMonths = Number.isFinite(entry.historyMonths) ? Math.min(60, Math.max(1, entry.historyMonths)) : 2;
@@ -448,8 +456,7 @@ export class GitHubService {
     if (!found) {
       throw new AppError('GITHUB_REPO_NOT_ADDED', '该仓库尚未添加到 GitHub 项目列表。', fullName, '请先添加该仓库。');
     }
-    const detail = detailFromCache(found.entry, { fromCache: true });
-    return buildGitHubGraph(detail, found.entry.historyMonths ?? 2, this.now().toISOString());
+    return this.buildGraphForEntry(found.entry, found.entry.historyMonths ?? 2);
   }
 
   async loadRepositoryHistory(fullName: string, months: number): Promise<GitHubRepositoryGraph> {
@@ -470,6 +477,76 @@ export class GitHubService {
     found.entry.historyMonths = normalizedMonths;
     found.entry.lastAttemptAt = this.now().toISOString();
     await this.saveCache();
-    return buildGitHubGraph(detailFromCache(found.entry, { fromCache: true }), normalizedMonths, this.now().toISOString());
+    return this.buildGraphForEntry(found.entry, normalizedMonths);
+  }
+
+  private async resolveLocalRepositories(fullName: string): Promise<{ repositories: GitHubLocalRepository[]; manual: boolean }> {
+    if (!this.localProvider) return { repositories: [], manual: false };
+    let all: GitHubLocalRepository[] = [];
+    try {
+      all = await this.localProvider.listRepositories();
+    } catch {
+      return { repositories: [], manual: false };
+    }
+    const manualIds = this.cache.manualAssociations[fullName.toLowerCase()];
+    if (Array.isArray(manualIds)) {
+      return { repositories: all.filter((repo) => manualIds.includes(repo.id)), manual: true };
+    }
+    return {
+      repositories: all.filter((repo) =>
+        repo.githubRepositories.some((remote) => remote.toLowerCase() === fullName.toLowerCase()),
+      ),
+      manual: false,
+    };
+  }
+
+  private async buildGraphForEntry(
+    entry: CachedGitHubRepository,
+    months: number,
+  ): Promise<GitHubRepositoryGraph> {
+    const detail = detailFromCache(entry, { fromCache: true });
+    const { repositories, manual } = await this.resolveLocalRepositories(entry.info.fullName);
+    const localCommits: GitHubLocalCommit[] = [];
+    const localWarnings: string[] = [];
+    if (this.localProvider) {
+      const since = new Date(this.now().getTime() - months * 30 * 24 * 60 * 60 * 1000).toISOString();
+      for (const repository of repositories) {
+        try {
+          localCommits.push(...(await this.localProvider.readCommits(repository, since)));
+        } catch (error) {
+          localWarnings.push(toAppError(error).message);
+        }
+      }
+    }
+    const graph = buildGitHubGraph(detail, months, this.now().toISOString(), { commits: localCommits });
+    return {
+      ...graph,
+      localRepositories: repositories,
+      associationManual: manual,
+      localWarnings,
+    };
+  }
+
+  async listLocalRepositories(): Promise<GitHubLocalRepository[]> {
+    if (!this.localProvider) return [];
+    try {
+      return await this.localProvider.listRepositories();
+    } catch {
+      return [];
+    }
+  }
+
+  async setLocalAssociations(fullName: string, repoIds: string[]): Promise<GitHubRepositoryGraph> {
+    await this.ensureCache();
+    const found = this.findEntry(normalizeFullName(fullName));
+    if (!found) {
+      throw new AppError('GITHUB_REPO_NOT_ADDED', '该仓库尚未添加到 GitHub 项目列表。', fullName, '请先添加该仓库。');
+    }
+    const all = await this.listLocalRepositories();
+    const available = new Set(all.map((repo) => repo.id));
+    const valid = [...new Set(repoIds.filter((id) => available.has(id)))];
+    this.cache.manualAssociations[found.entry.info.fullName.toLowerCase()] = valid;
+    await this.saveCache();
+    return this.buildGraphForEntry(found.entry, found.entry.historyMonths ?? 2);
   }
 }

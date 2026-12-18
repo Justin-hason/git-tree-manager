@@ -9,6 +9,7 @@ import { isTrustedIpcFrame, isTrustedNavigation } from './backend/ipc-security';
 import { openInEditor, openInTerminal } from './backend/launcher';
 import { AppService } from './backend/service';
 import { GitHubService } from './backend/github-service';
+import { GitHubLocalGitProvider } from './backend/github-local';
 import { createSafeStorageVault } from './backend/github-vault';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -179,6 +180,8 @@ function registerIpc(): void {
   handle('github:repo-refresh', (fullName: string) => githubService.refreshRepository(fullName));
   handle('github:graph', (fullName: string) => githubService.getRepositoryGraph(fullName));
   handle('github:history', (fullName: string, months: number) => githubService.loadRepositoryHistory(fullName, months));
+  handle('github:local-repos', () => githubService.listLocalRepositories());
+  handle('github:associations-set', (fullName: string, repoIds: string[]) => githubService.setLocalAssociations(fullName, repoIds));
 
   // ------------------------------- logs --------------------------------
   handle('logs:list', () => service.listLogs());
@@ -331,6 +334,7 @@ if (!gotSingleInstanceLock) {
       dataDir,
       vault: createSafeStorageVault(dataDir, safeStorage),
       fetchImpl: (url, init) => net.fetch(url, init as never),
+      localProvider: new GitHubLocalGitProvider(service.runner, () => service.store.repositories),
     });
     registerIpc();
     buildMenu();
