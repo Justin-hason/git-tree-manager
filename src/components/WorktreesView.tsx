@@ -46,6 +46,7 @@ import { AlertBox, ConfirmDialog } from './Modal';
 import { DeleteWorktreeModal } from './DeleteWorktreeModal';
 import { SwitchBranchModal } from './SwitchBranchModal';
 import { WorktreeTasksPanel } from './WorktreeTasksPanel';
+import { BrandMascot } from './BrandMascot';
 
 type ViewMode = 'list' | 'card';
 type StatusFilter = 'all' | 'clean' | 'dirty' | 'locked' | 'missing';
@@ -688,13 +689,7 @@ function Welcome({ onAddRepository, gitReady }: { onAddRepository: () => void; g
           <div className="vw-status blue"><ArrowUp size={12} /> 领先上游 1 个提交</div>
         </div>
         <div className="visual-tree-icon">
-          <svg viewBox="0 0 48 48" width="46" height="46" fill="none">
-            <circle cx="13" cy="12" r="5" fill="currentColor" />
-            <circle cx="35" cy="12" r="5" fill="currentColor" opacity="0.55" />
-            <circle cx="13" cy="36" r="5" fill="currentColor" opacity="0.55" />
-            <circle cx="35" cy="36" r="5" fill="currentColor" />
-            <path d="M13 17v19M13 24c0-6 5-12 17-12M35 17v19M35 24c0 6-5 12-17 12" stroke="currentColor" strokeWidth="3" strokeLinecap="round" />
-          </svg>
+          <BrandMascot size={58} />
         </div>
       </div>
     </div>

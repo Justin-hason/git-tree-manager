@@ -28,6 +28,7 @@ import { relativeTime } from '../lib/format';
 import { AlertBox, ConfirmDialog, Modal } from './Modal';
 import { GitHubGraphView } from './GitHubGraphView';
 import { GitHubSyncModal } from './GitHubSyncModal';
+import { BrandMascot } from './BrandMascot';
 
 function repoStats(repo: GitHubRepoSummary) {
   return (
@@ -380,9 +381,7 @@ export function GitHubView() {
     return (
       <div className="github-page github-connect-page">
         <div className="gh-connect-card">
-          <div className="gh-connect-mark">
-            <GitBranch size={30} />
-          </div>
+          <div className="gh-connect-mascot"><BrandMascot size={92} /></div>
           <span className="eyebrow">GITHUB PROJECTS</span>
           <h2>连接你的 GitHub 项目</h2>
           <p>
@@ -499,7 +498,7 @@ export function GitHubView() {
             </div>
           ) : !detail ? (
             <div className="gh-main-empty">
-              <div className="gh-empty-mark"><GitBranch size={26} /></div>
+              <div className="gh-empty-mark"><BrandMascot size={60} /></div>
               <strong>选择一个 GitHub 仓库</strong>
               <span>仓库概要、Release、Tag、分支与 Pull Request 会缓存在本机，断网时仍可查看。</span>
             </div>

@@ -2,7 +2,7 @@
 
 All notable changes to GitTree are documented in this file. The format follows [Keep a Changelog](https://keepachangelog.com/) and versions use [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [1.6.0] — 2026-12-18
 
 ### Added
 
@@ -11,8 +11,9 @@ All notable changes to GitTree are documented in this file. The format follows [
 - **Tests.** Remote URL parsing, local-only commit fusion, source deduplication and service auto/manual association overrides.
 - **Manual sync and safety confirmation (phase 5 core).** Per-Worktree analysis shows current branch, upstream, ahead/behind, uncommitted changes, conflicts and ongoing merge state, with a sync suggestion. Pull (fast-forward only), Push, Merge, Fetch and abort-merge are never automatic: each produces a preview plan with command, impact, recoverability, warnings and blocking reasons; execution requires a one-time confirmation token, is revalidated against current state, and expires after ten minutes. Dirty Worktrees block Pull/Merge, diverged branches block fast-forward Pull and normal Push, and force-with-lease is a separately labelled high-risk action requiring explicit acknowledgement. Merge conflicts are reported with file names and can be aborted through a separate confirmed action.
 - **Sync UI and tests.** A `同步管理` modal lists every associated local clone/Worktree with suggestions and preview/confirmation panels; tests cover dirty/diverged blocking, force-with-lease risk, stale confirmation rejection, one-time confirmation, merge conflicts and abort-merge.
+- **Phase 6 visual identity and polish (core).** Light/dark theme tokens moved to a warm pink + mint palette with refined contrast and shadows; added the original GitTree mascot for welcome, GitHub connection and empty states; added restrained card/drawer animations, reduced-motion compatibility, responsive graph/detail stacking, and kept graph layout memoized with zoom-dependent commit labels. Welcome and GitHub connection screenshots now reflect the updated visual system.
 
-_Phase 6 (full visual redesign/performance) remains in progress._
+_Further polish continues: on-demand commit file/diff loading, auto-sync preference and an in-app conflict-resolution view._
 
 ## [1.5.0] — 2026-12-18
 
