@@ -3734,13 +3734,57 @@ kbd {
 
 .gh-account-actions {
   display: flex;
+  align-items: center;
   gap: 7px;
+  position: relative;
+}
+
+.gh-repo-switch {
+  position: relative;
+}
+
+.gh-switch-btn {
+  max-width: 280px;
+  gap: 6px;
+}
+
+.gh-switch-btn span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.gh-repo-menu {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 330px;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--surface);
+  box-shadow: var(--shadow-md);
+}
+
+.gh-repo-menu-list {
+  max-height: 300px;
+  overflow: auto;
+}
+
+.gh-repo-menu-empty {
+  padding: 16px 8px;
+  color: var(--text-3);
+  font-size: 11px;
+  text-align: center;
 }
 
 .gh-workspace {
-  display: grid;
-  grid-template-columns: minmax(220px, 270px) minmax(0, 1fr);
-  gap: 14px;
+  display: flex;
+  flex-direction: column;
   flex: 1 1 auto;
   min-height: 0;
 }
@@ -3880,6 +3924,8 @@ kbd {
 }
 
 .gh-repo-main {
+  flex: 1 1 auto;
+  min-height: 0;
   padding: 20px 22px;
   overflow: auto;
   min-width: 0;
@@ -4356,7 +4402,7 @@ kbd {
 }
 
 .gh-node-drawer {
-  flex: 0 0 280px;
+  flex: 0 0 320px;
   max-height: 440px;
   overflow: auto;
   padding: 13px 14px;
@@ -4399,6 +4445,50 @@ kbd {
   font-weight: 650;
 }
 
+.gh-detail-block {
+  margin-top: 8px;
+  padding: 9px 10px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface-2);
+}
+
+.gh-detail-label {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px;
+  margin-bottom: 6px;
+  color: var(--text-2);
+  font-size: 10.5px;
+  font-weight: 650;
+}
+
+.gh-detail-label span {
+  color: var(--text-4);
+  font-family: var(--font-mono);
+  font-size: 8.5px;
+  font-weight: 400;
+  letter-spacing: 0.02em;
+}
+
+.gh-collapsible .gh-node-body {
+  max-height: 220px;
+  background: var(--surface);
+  border: 1px solid var(--border-soft);
+}
+
+.gh-expand-button {
+  margin-top: 5px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--gh-pink);
+  cursor: pointer;
+  font: inherit;
+  font-size: 10px;
+}
+
 .gh-node-info {
   display: flex;
   flex-direction: column;
@@ -4410,7 +4500,7 @@ kbd {
 
 .gh-info-row {
   display: grid;
-  grid-template-columns: 68px minmax(0, 1fr);
+  grid-template-columns: 64px minmax(0, 1fr);
   gap: 6px;
 }
 
@@ -4422,6 +4512,8 @@ kbd {
   margin: 0;
   min-width: 0;
   overflow-wrap: anywhere;
+  word-break: break-word;
+  white-space: pre-wrap;
   color: var(--text-2);
 }
 
@@ -4443,7 +4535,7 @@ kbd {
   display: flex;
   flex-direction: column;
   gap: 6px;
-  margin-top: 8px;
+  margin-top: 0;
 }
 
 .gh-commit-stats {
@@ -4928,10 +5020,6 @@ kbd {
 @media (max-width: 1180px) {
   .github-page {
     padding: 16px;
-  }
-
-  .gh-workspace {
-    grid-template-columns: minmax(190px, 225px) minmax(0, 1fr);
   }
 
   .gh-graph-shell {

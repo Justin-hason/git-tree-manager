@@ -11,7 +11,7 @@ import { call, toErrorInfo } from '../lib/api';
 import { AlertBox } from './Modal';
 
 const LEFT = 48;
-const TOP = 64;
+const TOP = 120;
 const LANE_HEIGHT = 48;
 const WIDTH_STEP = 48;
 const BRANCH_COLORS = ['#e45b88', '#2fae8f', '#7c6ce0', '#d7903c', '#3f86d6', '#bf5fa6', '#4fa1a1', '#a579d6'];
@@ -48,6 +48,26 @@ function InfoRow({ label, children }: { label: string; children: React.ReactNode
     <div className="gh-info-row">
       <dt>{label}</dt>
       <dd>{children}</dd>
+    </div>
+  );
+}
+
+function CollapsibleText({ text, limit = 260, maxLines = 4 }: { text: string; limit?: number; maxLines?: number }) {
+  const [expanded, setExpanded] = useState(false);
+  const source = text.trim();
+  const sourceLines = source.split(/\r?\n/);
+  const clipped = source.length > limit || sourceLines.length > maxLines;
+  let preview = sourceLines.slice(0, maxLines).join('\n');
+  if (preview.length > limit) preview = preview.slice(0, limit);
+  if (clipped && !expanded) preview = `${preview.replace(/\s+$/, '')}…`;
+  return (
+    <div className="gh-collapsible">
+      <p className="gh-node-body">{expanded ? source : preview}</p>
+      {clipped ? (
+        <button type="button" className="gh-expand-button" onClick={() => setExpanded((value) => !value)}>
+          {expanded ? '收起全文' : '展开全文'}
+        </button>
+      ) : null}
     </div>
   );
 }
@@ -152,19 +172,46 @@ export function GitHubGraphView({
       return 0;
     };
     const positions = new Map<string, { x: number; y: number; lane: number }>();
+    const xById = new Map<string, number>();
+    for (const node of graph.nodes) {
+      xById.set(node.id, node.sha && commitXs.has(node.sha) ? commitXs.get(node.sha)! : xForDate(node.date));
+    }
+    const satelliteRows = new Map<string, number>();
+    const rowsAbove = new Map<number, Array<{ end: number }>>();
+    const rowsBelow = new Map<number, Array<{ end: number }>>();
+    const satellites = graph.nodes
+      .filter((node) => node.type === 'release' || node.type === 'tag' || node.type === 'branch' || node.type === 'pr')
+      .sort((a, b) => (xById.get(a.id) ?? 0) - (xById.get(b.id) ?? 0));
+    for (const node of satellites) {
+      const lane = laneForNode(node);
+      const x = xById.get(node.id) ?? LEFT;
+      const isAbove = node.type === 'release' || node.type === 'tag';
+      const rowsByLane = isAbove ? rowsAbove : rowsBelow;
+      const rows = rowsByLane.get(lane) ?? [];
+      rowsByLane.set(lane, rows);
+      const labelWidth = Math.min(180, node.label.length * 6 + 24);
+      let row = rows.findIndex((item) => x - 12 > item.end);
+      if (row < 0) {
+        row = rows.length;
+        rows.push({ end: 0 });
+      }
+      rows[row] = { end: x + labelWidth };
+      satelliteRows.set(node.id, row);
+    }
     for (const node of graph.nodes) {
       const lane = laneForNode(node);
       const baseY = TOP + lane * LANE_HEIGHT + 22;
+      const x = xById.get(node.id) ?? LEFT;
       let y = baseY;
-      if (node.type === 'tag') y = baseY - 26;
-      else if (node.type === 'release') y = baseY - 40;
-      else if (node.type === 'branch') y = baseY + 25;
-      else if (node.type === 'pr') y = baseY + 43;
-      const x = node.sha && commitXs.has(node.sha) ? commitXs.get(node.sha)! : xForDate(node.date);
+      if (node.type === 'release' || node.type === 'tag') {
+        y = baseY - 30 - (satelliteRows.get(node.id) ?? 0) * 20;
+      } else if (node.type === 'branch' || node.type === 'pr') {
+        y = baseY + 24 + (satelliteRows.get(node.id) ?? 0) * 20;
+      }
       positions.set(node.id, { x, y, lane });
     }
-    const width = Math.max(760, LEFT * 2 + Math.max(0, commitNodes.length - 1) * WIDTH_STEP);
-    const height = TOP + (highestLane + 1) * LANE_HEIGHT + 86;
+    const width = Math.max(820, LEFT + Math.max(0, commitNodes.length - 1) * WIDTH_STEP + 280);
+    const height = TOP + (highestLane + 1) * LANE_HEIGHT + 100;
     return { commitNodes, positions, width, height };
   }, [graph, detail]);
 
@@ -387,7 +434,14 @@ export function GitHubGraphView({
               if (!position) return null;
               const selected = selectedNode?.id === node.id;
               const color = BRANCH_COLORS[position.lane % BRANCH_COLORS.length];
-              const showLabel = node.type !== 'commit' || zoom >= 0.8 || selected;
+              const showLabel =
+                selected ||
+                node.type === 'release' ||
+                node.type === 'tag' ||
+                node.type === 'branch' ||
+                node.type === 'pr' ||
+                (node.type === 'merge' ? zoom >= 0.95 : zoom >= 1.25);
+              const maxLabel = node.type === 'release' || node.type === 'tag' ? 16 : 20;
               return (
                 <g
                   key={node.id}
@@ -425,7 +479,7 @@ export function GitHubGraphView({
                       y={node.type === 'release' || node.type === 'tag' ? -9 : 3}
                       className={`gh-node-label gh-node-label-${node.type}`}
                     >
-                      {node.label.length > 24 ? `${node.label.slice(0, 23)}…` : node.label}
+                      {node.label.length > maxLabel ? `${node.label.slice(0, maxLabel - 1)}…` : node.label}
                     </text>
                   )}
                 </g>
@@ -494,37 +548,55 @@ export function GitHubGraphView({
             </section>
             <section className="gh-node-section">
               <h4>变更详情</h4>
-              {selectedRelease?.body ? <p className="gh-node-body">{selectedRelease.body}</p> : null}
-              {selectedCommit ? <p className="gh-node-body">{selectedCommit.message}</p> : null}
-              {selectedPr ? <p className="gh-node-body">{selectedPr.title}</p> : null}
+              {selectedRelease?.body ? (
+                <div className="gh-detail-block">
+                  <div className="gh-detail-label">Release 说明 <span>GitHub Release Notes</span></div>
+                  <CollapsibleText key={`release:${selectedNode.id}`} text={selectedRelease.body} />
+                </div>
+              ) : null}
               {selectedCommit ? (
-                <div className="gh-commit-detail" data-testid="gh-commit-detail">
-                  {commitDetailLoading ? <div className="gh-node-muted">正在按需读取文件变化…</div> : null}
-                  {commitDetailError ? <div className="gh-node-muted">文件变化读取失败：{commitDetailError}</div> : null}
-                  {commitDetail?.warning ? <div className="gh-node-muted">当前展示本地缓存：{commitDetail.warning}</div> : null}
-                  {commitDetail ? (
-                    <>
-                      <div className="gh-commit-stats">
-                        {commitDetail.files.length} 个文件 · +{commitDetail.stats.additions} / -{commitDetail.stats.deletions}
-                      </div>
-                      {commitDetail.files.length === 0 ? (
-                        <div className="gh-node-muted">GitHub 返回的文件变化为空。</div>
-                      ) : (
-                        <div className="gh-file-list">
-                          {commitDetail.files.map((file) => (
-                            <details className="gh-file-diff" key={`${file.filename}:${file.status}`}>
-                              <summary>
-                                <span className={`gh-file-status gh-file-${file.status}`}>{file.status}</span>
-                                <span className="gh-file-name" title={file.filename}>{file.filename}</span>
-                                <span className="gh-file-count">+{file.additions} -{file.deletions}</span>
-                              </summary>
-                              {file.patch ? <pre>{file.patch}</pre> : <div className="gh-node-muted">二进制文件或差异内容过大，GitHub 未提供 patch。</div>}
-                            </details>
-                          ))}
+                <div className="gh-detail-block">
+                  <div className="gh-detail-label">提交说明 <span>Commit Message</span></div>
+                  <CollapsibleText key={`commit:${selectedCommit.sha}`} text={selectedCommit.message} />
+                </div>
+              ) : null}
+              {selectedPr ? (
+                <div className="gh-detail-block">
+                  <div className="gh-detail-label">Pull Request <span>标题与状态</span></div>
+                  <p className="gh-node-body">{selectedPr.title}</p>
+                </div>
+              ) : null}
+              {selectedCommit ? (
+                <div className="gh-detail-block">
+                  <div className="gh-detail-label">代码改动 <span>GitHub Patch · 点击文件展开</span></div>
+                  <div className="gh-commit-detail" data-testid="gh-commit-detail">
+                    {commitDetailLoading ? <div className="gh-node-muted">正在按需读取文件变化…</div> : null}
+                    {commitDetailError ? <div className="gh-node-muted">文件变化读取失败：{commitDetailError}</div> : null}
+                    {commitDetail?.warning ? <div className="gh-node-muted">当前展示本地缓存：{commitDetail.warning}</div> : null}
+                    {commitDetail ? (
+                      <>
+                        <div className="gh-commit-stats">
+                          {commitDetail.files.length} 个文件 · +{commitDetail.stats.additions} / -{commitDetail.stats.deletions}
                         </div>
-                      )}
-                    </>
-                  ) : null}
+                        {commitDetail.files.length === 0 ? (
+                          <div className="gh-node-muted">GitHub 返回的文件变化为空。</div>
+                        ) : (
+                          <div className="gh-file-list">
+                            {commitDetail.files.map((file) => (
+                              <details className="gh-file-diff" key={`${file.filename}:${file.status}`}>
+                                <summary>
+                                  <span className={`gh-file-status gh-file-${file.status}`}>{file.status}</span>
+                                  <span className="gh-file-name" title={file.filename}>{file.filename}</span>
+                                  <span className="gh-file-count">+{file.additions} -{file.deletions}</span>
+                                </summary>
+                                {file.patch ? <pre>{file.patch}</pre> : <div className="gh-node-muted">二进制文件或差异内容过大，GitHub 未提供 patch。</div>}
+                              </details>
+                            ))}
+                          </div>
+                        )}
+                      </>
+                    ) : null}
+                  </div>
                 </div>
               ) : null}
               {!selectedRelease?.body && !selectedCommit && !selectedPr ? (

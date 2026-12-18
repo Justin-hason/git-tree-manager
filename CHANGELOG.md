@@ -2,6 +2,14 @@
 
 All notable changes to GitTree are documented in this file. The format follows [Keep a Changelog](https://keepachangelog.com/) and versions use [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Changed
+
+- **Simplified GitHub workspace.** Removed the always-visible left repository rail (which left large blank areas for single-repository users); repository switching is now a compact top-bar menu and the graph gains the full workspace width.
+- **Less noisy version graph.** Release/Tag/Branch/PR labels are collision-aware and stacked to avoid overlap; the layout reserves room for labels and hides Commit labels at default zoom so graphical nodes stay primary.
+- **Clearer node-detail hierarchy.** Change details are now separate labelled blocks (“Release 说明”, “提交说明”, “Pull Request”, “代码改动”) with distinct borders; long descriptions collapse by default with an “展开全文” control; the drawer is wider and long values wrap cleanly.
+
 ## [1.7.0] — 2026-12-18
 
 ### Added

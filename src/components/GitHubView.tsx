@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import {
   AlertTriangle,
   Check,
+  ChevronDown,
   GitFork,
   GitBranch,
   Globe,
@@ -99,6 +100,7 @@ export function GitHubView() {
   const [error, setError] = useState<AppErrorInfo | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [search, setSearch] = useState('');
+  const [repoMenuOpen, setRepoMenuOpen] = useState(false);
   const [browseOpen, setBrowseOpen] = useState(false);
   const [accessible, setAccessible] = useState<GitHubAccessibleRepos | null>(null);
   const [accessibleLoading, setAccessibleLoading] = useState(false);
@@ -440,6 +442,53 @@ export function GitHubView() {
           </div>
         </div>
         <div className="gh-account-actions">
+          <div className="gh-repo-switch">
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm gh-switch-btn"
+              onClick={() => setRepoMenuOpen((open) => !open)}
+              aria-expanded={repoMenuOpen}
+              data-testid="github-repo-switch"
+            >
+              <GitBranch size={14} />
+              <span>{detail ? detail.info.fullName : '选择仓库'}</span>
+              <ChevronDown size={13} />
+            </button>
+            {repoMenuOpen ? (
+              <div className="gh-repo-menu">
+                <div className="search-field gh-search">
+                  <Search size={14} />
+                  <input
+                    value={search}
+                    onChange={(event) => setSearch(event.target.value)}
+                    placeholder="搜索已添加的仓库"
+                    aria-label="搜索已添加的 GitHub 仓库"
+                    spellCheck={false}
+                  />
+                </div>
+                {added.length === 0 ? (
+                  <div className="gh-repo-menu-empty">还没有 GitHub 项目。</div>
+                ) : filteredAdded.length === 0 ? (
+                  <div className="gh-repo-menu-empty">没有匹配的仓库。</div>
+                ) : (
+                  <div className="gh-repo-list gh-repo-menu-list">
+                    {filteredAdded.map((item) => (
+                      <RepoListRow
+                        key={item.info.fullName}
+                        repo={item.info}
+                        active={selected === item.info.fullName}
+                        busy={detailLoading && selected === item.info.fullName}
+                        onOpen={() => {
+                          setRepoMenuOpen(false);
+                          void openRepository(item.info.fullName);
+                        }}
+                      />
+                    ))}
+                  </div>
+                )}
+              </div>
+            ) : null}
+          </div>
           <button type="button" className="btn btn-secondary btn-sm" onClick={() => void openBrowse()} data-testid="github-browse-repos">
             <Plus size={14} /> 添加仓库
           </button>
@@ -450,47 +499,6 @@ export function GitHubView() {
       </div>
 
       <div className="gh-workspace">
-        <aside className="gh-repo-rail" aria-label="GitHub 仓库列表">
-          <div className="gh-rail-head">
-            <span className="eyebrow">MY PROJECTS</span>
-            <span className="section-count">{added.length} 个仓库</span>
-          </div>
-          <div className="search-field gh-search">
-            <Search size={14} />
-            <input
-              value={search}
-              onChange={(event) => setSearch(event.target.value)}
-              placeholder="搜索仓库"
-              aria-label="搜索已添加的 GitHub 仓库"
-              spellCheck={false}
-            />
-          </div>
-          {added.length === 0 ? (
-            <div className="gh-rail-empty">
-              <GitBranch size={22} />
-              <strong>还没有 GitHub 项目</strong>
-              <span>从可访问仓库中添加一个，开始查看它的版本数据。</span>
-              <button type="button" className="btn btn-primary btn-sm" onClick={() => void openBrowse()}>
-                <Plus size={14} /> 浏览 GitHub 仓库
-              </button>
-            </div>
-          ) : filteredAdded.length === 0 ? (
-            <div className="gh-rail-empty"><span>没有匹配的仓库。</span></div>
-          ) : (
-            <div className="gh-repo-list">
-              {filteredAdded.map((item) => (
-                <RepoListRow
-                  key={item.info.fullName}
-                  repo={item.info}
-                  active={selected === item.info.fullName}
-                  busy={detailLoading && selected === item.info.fullName}
-                  onOpen={() => void openRepository(item.info.fullName)}
-                />
-              ))}
-            </div>
-          )}
-        </aside>
-
         <section className="gh-repo-main" aria-label="GitHub 仓库详情">
           {detailLoading ? (
             <div className="gh-main-loading">
