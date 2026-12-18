@@ -2,6 +2,12 @@
 
 All notable changes to GitTree are documented in this file. The format follows [Keep a Changelog](https://keepachangelog.com/) and versions use [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Documentation
+
+- Rewrote README around the project background and strengths, with a custom pink/mint banner, original mascot, Mermaid architecture/workflow diagram, version-graph illustration, refreshed current-theme screenshots, feature map, quick-start guide and security notes.
+
 ## [1.7.1] — 2026-12-18
 
 ### Changed
