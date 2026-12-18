@@ -2,12 +2,26 @@
 
 All notable changes to GitTree are documented in this file. The format follows [Keep a Changelog](https://keepachangelog.com/) and versions use [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [1.2.1] — 2026-12-18
 
 ### Fixed
 
 - **Repository removal with an unreadable worktree list.** `collectRepositoryWorktreeIds()` now aborts instead of falling back to only the main-worktree ID. When the complete worktree set cannot be scanned, `removeRepository()` rejects with `REPOSITORY_SCAN_FAILED` before any mutation, keeping the repository record, `lastRepoId` and all main/linked-worktree tasks untouched. After repository access is restored, removal succeeds and clears all associated tasks together with the repository record in one Store persist. Read-only protection, task schema and `schemaVersion` remain unchanged.
-- Backend tests extended for the removal scan-failure path (46 tests total), using real temporary Git repositories.
+- **State read failures other than ENOENT.** `Store.load()` now enters read-only protection with a warning instead of treating an unreadable `state.json` as a first launch; the original file can no longer be overwritten with defaults.
+- **Failed state writes roll back.** Task mutations are serialized and roll back their in-memory snapshot when the atomic write fails; settings, repository add/relocate/last-repository and repository removal also restore their in-memory state on write failure. The task queue preserves the existing concurrent update/delete behavior.
+- **Read-only protection covers all mutating Service entry points.** Task, settings, repository, worktree, branch and log mutations now return `STATE_READ_ONLY` in protected mode; logs are not mutated in memory while protected. `Store.persist()` remains a no-op for future-schema data.
+- **Prune accounting and cleanup.** Prune now compares the worktree lists before and after Git prune, cleans tasks only for records that were actually removed (including broken `.git` pointer entries), and returns the actual removed count. Locked records that survive prune keep their tasks.
+- **Refresh and concurrency races.** Cancelling a refresh detaches the doomed in-flight entry so an immediate refresh starts fresh; `refreshAll` skips repositories removed mid-scan; `mapWithConcurrency` waits for in-flight work before rejecting; repository relocation/removal and task creation share the per-repository mutation lock.
+- **Git error classification.** Git subprocesses force an English locale so existing failure mapping remains reliable; `removeWorktree` missing-worktree errors are matched before the generic repository-unavailable rule.
+- **Security hardening.** Packaged builds ignore `VITE_DEV_SERVER_URL`; main-frame IPC also validates the sender URL; `will-redirect` is blocked unless trusted; batch launchers verify `.cmd`/`.bat` targets before invoking `cmd.exe`.
+- **Windows reserved names.** Names such as `CON.txt`, `COM1.log`, `CONIN$` and `COM¹.log` are now rejected as worktree folder names.
+- **UI data and focus fixes.** Settings debounce saves are flushed when leaving the page and reset cancels pending saves; warning confirmations no longer autofocus the confirm action; startup refresh uses the bounded `refreshAll` path without duplicate active-repository scans; log selection follows the active filter; clean statistics include clean locked worktrees; remote-branch merge state distinguishes unknown; branch sorting is separated from filtering; reduced-motion mode stops infinite animations.
+- Backend tests extended to 52 tests, covering the removal scan-failure path, state read/write failures, refresh cancellation, concurrency settling, reserved names and the single-query task validation.
+
+### Performance
+
+- **Task creation validation.** `createTask()` now performs one lightweight `git worktree list` and target-directory check instead of a full repository refresh (which ran status/log for every worktree). On a local seven-worktree fixture the median time dropped from 708.9 ms to 116.8 ms (about 6.1× faster).
+- Removed confirmed dead helpers, duplicate commit hash rendering and unused CSS tokens/rules; no features or compatibility paths were removed.
 
 ## [1.2.0] — 2026-12-18
 

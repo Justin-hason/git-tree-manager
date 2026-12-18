@@ -2,7 +2,7 @@
 
 GitTree 是一款本地优先的 Windows 桌面应用，把 Git Worktree 的常用操作变成清晰、可预测的可视化步骤。每个分支可以拥有独立的工作目录，同时开发、互不打扰；所有版本控制操作仍然由本机 Git 完成，GitTree 只负责参数组织、状态展示、交互体验与安全检查。
 
-当前版本：**v1.2.0**（变更见 [CHANGELOG.md](CHANGELOG.md)）。v1.2.0 在 v1.1.0 任务数据结构的基础上实现多任务管理的后端能力（Store 与 AppService）；Electron IPC、Preload 与管理界面尚未开放，留待后续阶段。
+当前版本：**v1.2.1**（变更见 [CHANGELOG.md](CHANGELOG.md)）。v1.2.0 在 v1.1.0 任务数据结构的基础上实现多任务管理的后端能力（Store 与 AppService）；v1.2.1 完成持久化、并发、生命周期与安全加固，并优化任务创建路径。任务管理相关的 IPC 与界面尚未开放，留待后续阶段。
 
 ![工作区总览](screenshots/03-worktrees-light.png)
 
@@ -55,7 +55,7 @@ GitTree-win32-x64/
 在 PowerShell 中进入下载目录后执行：
 
 ```powershell
-$zip = "GitTree-1.2.0-win32-x64.zip"
+$zip = "GitTree-1.2.1-win32-x64.zip"
 $actual = (Get-FileHash -Path $zip -Algorithm SHA256).Hash.ToLowerInvariant()
 $expected = ((Get-Content "$zip.sha256" -Raw).Trim() -split '\s+')[0].ToLowerInvariant()
 "下载文件: $actual"
@@ -187,7 +187,7 @@ npm run dev
 - 任务结构保持 v1.1.0 定义：`id`、`worktreeId`、`title`、`description`、`status`、`createdAt`、`updatedAt`、`lastOpenedAt`；状态固定为 `todo`、`in-progress`、`review`、`completed`。
 - **Store**：提供按 Worktree 获取任务、按 ID 获取任务、新增、更新、删除以及批量删除某个 Worktree 的全部任务；所有修改都经过现有原子/串行 `persist()` 机制，禁止重复任务 ID；内部任务对象保持私有，读取只返回副本；只读保护模式下所有任务修改返回明确的 `STATE_READ_ONLY` 错误且不写盘。
 - **AppService**：提供 `listTasks`、`createTask`、`updateTask`、`updateTaskStatus`、`deleteTask`、`markTaskOpened`。
-  - 创建任务要求对应 Worktree 在当前仓库中真实存在（会刷新仓库并拒绝不存在或目录缺失的 Worktree）。
+  - 创建任务要求对应 Worktree 在当前仓库中真实存在（执行一次轻量 `git worktree list` 与目录检查，拒绝不存在或目录缺失的 Worktree）。
   - 标题去除首尾空白后长度 1～100；描述不超过 2000 字符；默认状态 `todo`；非法状态被拒绝。
   - `createdAt`、`updatedAt` 自动生成；修改标题/描述/状态会更新 `updatedAt`；`lastOpenedAt` 仅在调用 `markTaskOpened` 时更新，且不改变 `updatedAt`。
   - 更新接口禁止修改任务 ID、Worktree ID、创建时间与最后打开时间；未知字段和空更新会被拒绝。
@@ -195,7 +195,18 @@ npm run dev
   - Worktree 删除只有在 Git 删除成功后才会清理关联任务；Git 删除失败（如未提交修改、锁定）会保留任务。
   - Prune 只清理已经确认被删除的失效 Worktree 的任务；扫描失败或仓库不可访问时不会误删任务，仍被 Git 保留的记录（例如锁定项）不会被清理。
   - 移除仓库前必须成功读取该仓库的完整 Worktree 列表；仓库不可访问或扫描失败时返回 `REPOSITORY_SCAN_FAILED`，拒绝移除，仓库记录、`lastRepoId` 和主/关联 Worktree 的全部任务保持不变。正常访问时，在同一个持久化事务中删除仓库记录与其全部 Worktree 任务；重新定位仓库不会丢失任何任务数据。
-- 本版本只交付后端能力：**未修改 Electron IPC、Preload、Renderer UI**；任务数据在界面中暂不可见，将在后续阶段接入。
+- 任务管理本阶段只交付后端能力：**未开放任务管理 IPC、Preload 与任务界面**；任务数据在界面中暂不可见，将在后续阶段接入。
+
+### 持久化、并发与性能（v1.2.1）
+
+- 读取 `state.json` 时只有“文件不存在”会被视为首次启动；权限、占用或路径异常会进入只读保护，避免用默认数据覆盖原文件。
+- 任务修改串行执行并在写盘失败时回滚内存快照；设置、仓库添加/重新定位、`lastRepoId` 和仓库移除失败时同样恢复原值。退出前等待串行写入链完成（最多等待 3 秒）。
+- 只读保护模式覆盖全部会修改状态的 Service 入口；任务、设置、仓库、Worktree、分支与日志操作均返回 `STATE_READ_ONLY`。
+- Prune 按 Git prune 前后 Worktree 列表的差集清理任务，并返回实际移除数；刷新取消后可立即重启；并发工具等待在途任务结束再抛出首个错误。
+- 子进程强制使用英文 Git 诊断信息，避免系统语言导致错误类型误判。
+- **任务创建性能**：每次创建任务只执行一次 `git worktree list` 与目标目录检查，不再刷新整仓。七 Worktree 夹具实测中位耗时由 708.9 ms 降至 116.8 ms（约 6.1 倍）。
+- **安全与启动**：打包后的应用忽略开发服务器地址；IPC 额外校验主 Frame URL；主窗口阻止不受信任的 `will-redirect`；`.cmd/.bat` 启动前验证目标存在；数据目录初始化失败会进入应用错误提示流程。
+- **界面细节**：设置页离开时刷新防抖保存；危险/警告确认默认不聚焦确认按钮；恢复默认时取消待执行自动保存；启动刷新使用受控并发且不重复扫描当前仓库；日志筛选、锁定但干净的 Worktree 统计、未知合并状态与减少动态效果模式均已修正。
 
 ## 安全与可靠性设计
 
@@ -285,7 +296,7 @@ scripts/
 
 ```powershell
 npm run typecheck      # TypeScript 严格检查
-npm test               # 46 项后端/任务/安全/迁移测试
+npm test               # 52 项后端/任务/安全/迁移测试
 npm run build          # 构建渲染层与主进程（生产 HTML 会注入 CSP）
 npm run test:e2e       # 重新构建并用 Playwright 驱动真实 Electron + 截图
 npm run package        # 生成 release/GitTree-win32-x64 便携版
@@ -294,7 +305,7 @@ npm run test:packaged  # 冒烟测试打包后的 exe（需先运行 test:e2e �
 
 当前验证结果：
 
-- 后端与加固测试：**46 项全部通过**
+- 后端与加固测试：**52 项全部通过**
   - 环境检测、Git 2.36.0 最低版本判断及 `GIT_VERSION` 阻止逻辑
   - 仓库导入、重定位、移除不删除文件
   - 预览冲突、三类 Worktree 创建、状态解析、分支列表/合并/占用/跟踪、查询取消、分支切换
@@ -305,23 +316,24 @@ npm run test:packaged  # 冒烟测试打包后的 exe（需先运行 test:e2e �
   - porcelain 解析、旧版 JSON 迁移与备份、当前版本不改写、未来版本/迁移失败只读保护、损坏 JSON 保留
   - Worktree 任务数据层：v1.0.1（schemaVersion 1）→ v2 迁移并完整保留仓库/设置/日志、新安装任务为空、v2 任务保存与重载、四种固定状态与非法任务过滤、任务字段迁移失败时原文件不被覆盖
   - Worktree 多任务后端：同一 Worktree 多任务、不同 Worktree 隔离、创建参数校验与 Worktree 存在性验证、标题/描述更新、四种状态切换与非法状态拒绝、`markTaskOpened` 语义、删除/不存在任务错误、重启持久化、并发更新与删除、只读保护、Worktree 删除失败保留/成功后清理、Prune 仅清理确认失效项（含锁定项与不可访问仓库）、仓库重新定位保留任务、仓库移除原子清理及跨仓库隔离、仓库不可访问时拒绝移除并保留记录/任务直到恢复访问
+  - 持久化与并发加固：状态读取错误进入只读、写盘失败回滚任务增改删、只读模式覆盖设置/仓库/日志入口、刷新取消后立即重启、并发工具等待在途任务、Windows 保留设备名校验、任务创建仅执行一次轻量 Git 查询
   - 设置持久化与恢复默认
 - 端到端测试：覆盖首次欢迎页、工作区列表与统计、右键菜单、详情面板、复制到剪贴板、深浅主题、列表/卡片视图、紧凑窗口（≈1120×760）无横向溢出、创建 Worktree 及目录冲突、未提交修改删除拦截与强制删除二次确认、失效记录清理、安全工作区分支切换、Notes API 空附属状态、分支创建/重命名/删除/未合并保护、远程分支、日志、设置自动保存、重启后恢复与恢复默认；所有截图位于 `screenshots/`。
-- 打包与冒烟：本地及 CI 均使用同一份打包脚本；`GitTree-1.2.0-win32-x64.zip`、SHA256 与 GitHub Release 由 Release 工作流自动生成并上传。
+- 打包与冒烟：本地及 CI 均使用同一份打包脚本；`GitTree-1.2.1-win32-x64.zip`、SHA256 与 GitHub Release 由 Release 工作流自动生成并上传。
 
 > `test:packaged` 依赖 `.runtime/e2e` 的数据夹具；单独执行前请先运行一次 `npm run test:e2e`。
 
 ## CI 与发布流程
 
 - **CI（`.github/workflows/ci.yml`）**：每次推送到 `main` 或创建 Pull Request 时，在 `windows-latest` 上执行 `npm ci → npm run typecheck → npm test → npm run build → npm run test:e2e`，并上传 E2E 截图作为构建产物。CI 使用 Node.js 22（npm 10），以便 Electron 与 esbuild 的安装脚本在全新 Runner 上正常执行。
-- **Release（`.github/workflows/release.yml`）**：推送形如 `v1.2.0` 的标签时触发：
+- **Release（`.github/workflows/release.yml`）**：推送形如 `v1.2.1` 的标签时触发：
   1. 校验标签版本与 `package.json` 的 `version` 一致；
   2. 执行类型检查、后端测试、构建与 Electron E2E；
   3. 打出 Windows x64 便携版并运行打包冒烟测试；
   4. 压缩为 `GitTree-<version>-win32-x64.zip`，生成同名 `.sha256` 文件；
   5. 用内置 `GITHUB_TOKEN` 创建 GitHub Release 并上传 zip 与 SHA256。
 
-发布新版本时只需：更新 `package.json` 版本号和 `CHANGELOG.md` → 提交 → 推送标签（例如 `git tag v1.2.0 && git push origin v1.2.0`）。不需要手动上传构建产物。工作流不会在普通 `main` 提交上创建 Release。
+发布新版本时只需：更新 `package.json` 版本号和 `CHANGELOG.md` → 提交 → 推送标签（例如 `git tag v1.2.1 && git push origin v1.2.1`）。不需要手动上传构建产物。工作流不会在普通 `main` 提交上创建 Release。
 
 > 维护提示：推送或修改 `.github/workflows` 下的文件需要 GitHub 凭据具备 `workflow` scope。如果 `git push` 提示缺少该权限，请先执行 `gh auth refresh -h github.com -s workflow`（或使用具有 `workflow` 权限的凭据），再推送工作流文件。
 
