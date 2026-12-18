@@ -43,6 +43,17 @@ const api: RendererApi = {
     cleanupQueue: () => invoke('tasks:cleanup-queue'),
     retryCleanup: () => invoke('tasks:cleanup-retry'),
   },
+  github: {
+    status: () => invoke('github:status'),
+    connect: (token) => invoke('github:connect', token),
+    disconnect: () => invoke('github:disconnect'),
+    accessibleRepos: () => invoke('github:repos'),
+    addedRepositories: () => invoke('github:added'),
+    addRepository: (fullName) => invoke('github:repo-add', fullName),
+    removeRepository: (fullName) => invoke('github:repo-remove', fullName),
+    repository: (fullName) => invoke('github:repo-detail', fullName),
+    refreshRepository: (fullName) => invoke('github:repo-refresh', fullName),
+  },
   logs: {
     list: () => invoke('logs:list'),
     clear: () => invoke('logs:clear'),

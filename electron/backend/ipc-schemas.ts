@@ -57,6 +57,21 @@ const taskUpdateSchema = z
   })
   .strict();
 
+const githubRepoNameSchema = z
+  .string()
+  .trim()
+  .min(3)
+  .max(200)
+  .regex(/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/, 'GitHub repository must use owner/repo')
+  .refine(noNull, 'repository name must not contain NUL');
+
+const githubTokenSchema = z
+  .string()
+  .min(1)
+  .max(1024)
+  .refine(noNull, 'GitHub token must not contain NUL')
+  .refine((value) => !/\s/.test(value), 'GitHub token must not contain whitespace');
+
 const worktreeCreateSchema = z
   .object({
     repoId: repoIdSchema,
@@ -223,6 +238,16 @@ export const IPC_ARG_PARSERS: Record<string, ArgParser> = {
   'tasks:reassign': exact(taskIdSchema, repoIdSchema, worktreeIdSchema),
   'tasks:cleanup-queue': zeroArgs,
   'tasks:cleanup-retry': zeroArgs,
+
+  'github:status': zeroArgs,
+  'github:connect': exact(githubTokenSchema),
+  'github:disconnect': zeroArgs,
+  'github:repos': zeroArgs,
+  'github:added': zeroArgs,
+  'github:repo-add': exact(githubRepoNameSchema),
+  'github:repo-remove': exact(githubRepoNameSchema),
+  'github:repo-detail': exact(githubRepoNameSchema),
+  'github:repo-refresh': exact(githubRepoNameSchema),
 
   'logs:list': zeroArgs,
   'logs:clear': zeroArgs,

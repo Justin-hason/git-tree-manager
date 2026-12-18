@@ -169,6 +169,116 @@ export interface TaskCleanupRetryResult {
   remaining: number;
 }
 
+/* --------------------------------- GitHub --------------------------------- */
+
+export interface GitHubAccount {
+  login: string;
+  name: string | null;
+  avatarUrl: string | null;
+  htmlUrl: string;
+}
+
+export interface GitHubRepoSummary {
+  id: number;
+  fullName: string;
+  owner: string;
+  name: string;
+  description: string | null;
+  defaultBranch: string;
+  stars: number;
+  forks: number;
+  pushedAt: string | null;
+  updatedAt: string | null;
+  language: string | null;
+  htmlUrl: string;
+  private: boolean;
+}
+
+export interface GitHubRelease {
+  id: number;
+  tagName: string;
+  name: string | null;
+  body: string | null;
+  draft: boolean;
+  prerelease: boolean;
+  createdAt: string;
+  publishedAt: string | null;
+  targetCommitish: string;
+  htmlUrl: string;
+  authorLogin: string | null;
+}
+
+export interface GitHubTag {
+  name: string;
+  commitSha: string;
+}
+
+export interface GitHubBranch {
+  name: string;
+  commitSha: string;
+  protected: boolean;
+}
+
+export interface GitHubCommit {
+  sha: string;
+  message: string;
+  authorLogin: string | null;
+  authorName: string | null;
+  authoredAt: string | null;
+  committedAt: string | null;
+  htmlUrl: string;
+  parents: string[];
+}
+
+export interface GitHubPullRequest {
+  number: number;
+  title: string;
+  state: string;
+  merged: boolean;
+  draft: boolean;
+  authorLogin: string | null;
+  createdAt: string;
+  updatedAt: string;
+  mergedAt: string | null;
+  headRef: string;
+  baseRef: string;
+  mergeCommitSha: string | null;
+  htmlUrl: string;
+}
+
+export interface GitHubAccountStatus {
+  connected: boolean;
+  secureStorageAvailable: boolean;
+  account: GitHubAccount | null;
+}
+
+export interface GitHubAccessibleRepos {
+  repositories: GitHubRepoSummary[];
+  fetchedAt: string | null;
+  fromCache: boolean;
+  warning?: string;
+}
+
+export interface GitHubAddedRepository {
+  info: GitHubRepoSummary;
+  addedAt: string;
+  lastSyncAt: string | null;
+  lastError: string | null;
+}
+
+export interface GitHubRepositoryDetail {
+  info: GitHubRepoSummary;
+  addedAt: string;
+  lastSyncAt: string | null;
+  fromCache: boolean;
+  warning?: string;
+  releases: GitHubRelease[];
+  tags: GitHubTag[];
+  branches: GitHubBranch[];
+  commits: GitHubCommit[];
+  pullRequests: GitHubPullRequest[];
+}
+
 export interface RepositoryInfo {
   id: string;
   name: string;
@@ -382,6 +492,17 @@ export interface RendererApi {
     listTargets(): Promise<ApiResult<TaskTargetOption[]>>;
     cleanupQueue(): Promise<ApiResult<TaskCleanupItem[]>>;
     retryCleanup(): Promise<ApiResult<TaskCleanupRetryResult>>;
+  };
+  github: {
+    status(): Promise<ApiResult<GitHubAccountStatus>>;
+    connect(token: string): Promise<ApiResult<GitHubAccountStatus>>;
+    disconnect(): Promise<ApiResult<GitHubAccountStatus>>;
+    accessibleRepos(): Promise<ApiResult<GitHubAccessibleRepos>>;
+    addedRepositories(): Promise<ApiResult<GitHubAddedRepository[]>>;
+    addRepository(fullName: string): Promise<ApiResult<GitHubRepositoryDetail>>;
+    removeRepository(fullName: string): Promise<ApiResult<boolean>>;
+    repository(fullName: string): Promise<ApiResult<GitHubRepositoryDetail>>;
+    refreshRepository(fullName: string): Promise<ApiResult<GitHubRepositoryDetail>>;
   };
   logs: {
     list(): Promise<ApiResult<OperationLog[]>>;

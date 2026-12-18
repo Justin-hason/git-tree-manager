@@ -4,6 +4,8 @@ GitTree 是一款本地优先的 Windows 桌面应用，把 Git Worktree 的常�
 
 当前版本：**v1.4.1**（变更见 [CHANGELOG.md](CHANGELOG.md)）。v1.4.1 在 v1.4.0 的任务数据完整性基础上新增单文件便携 EXE 发行包；v1.4.0 将任务关联升级为基于持久化 Worktree 绑定表的自动迁移，新增全局“未关联任务”处理面板与持久化任务清理队列，并完成 `state.json` schema v2 → v3 迁移。
 
+> `main` 分支正在开发 GitHub 项目管理：阶段 2 已实现 PAT 安全存储、仓库接入、缓存/增量更新与 GitHub 项目页面；版本演进图、本地/远程融合和手动同步将在后续阶段接入。
+
 ![工作区总览](screenshots/03-worktrees-light.png)
 
 ## 下载与安装
@@ -130,7 +132,7 @@ npm run dev
 
 | 深色主题 | 设置（自动保存） |
 | --- | --- |
-| ![深色主题](screenshots/05-worktree-detail-dark.png) | ![设置](screenshots/17-settings-dark.png) |
+| ![深色主题](screenshots/05-worktree-detail-dark.png) | ![设置](screenshots/18-settings-dark.png) |
 
 更多截图（卡片视图、紧凑窗口布局、强制删除二次确认、远程分支、失效记录清理等）位于 [screenshots](screenshots) 目录。
 
@@ -317,7 +319,7 @@ scripts/
 
 ```powershell
 npm run typecheck      # TypeScript 严格检查
-npm test               # 58 项后端/任务/安全/迁移测试
+npm test               # 64 项后端/任务/GitHub/安全/迁移测试
 npm run build          # 构建渲染层与主进程（生产 HTML 会注入 CSP）
 npm run test:e2e       # 重新构建并用 Playwright 驱动真实 Electron + 截图
 npm run package        # 生成 release/GitTree-win32-x64 便携版
@@ -328,7 +330,7 @@ npm run test:portable  # 冒烟测试单文件便携 EXE（校验数据落在 ex
 
 当前验证结果：
 
-- 后端与加固测试：**58 项全部通过**
+- 后端、任务与 GitHub 测试：**64 项全部通过**
   - 环境检测、Git 2.36.0 最低版本判断及 `GIT_VERSION` 阻止逻辑
   - 仓库导入、重定位、移除不删除文件
   - 预览冲突、三类 Worktree 创建、状态解析、分支列表/合并/占用/跟踪、查询取消、分支切换

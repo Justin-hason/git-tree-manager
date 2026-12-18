@@ -1,4 +1,4 @@
-import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, shell, type IpcMainInvokeEvent } from 'electron';
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, net, safeStorage, shell, type IpcMainInvokeEvent } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -8,6 +8,8 @@ import { parseIpcArgs, IPC_ARG_PARSERS } from './backend/ipc-schemas';
 import { isTrustedIpcFrame, isTrustedNavigation } from './backend/ipc-security';
 import { openInEditor, openInTerminal } from './backend/launcher';
 import { AppService } from './backend/service';
+import { GitHubService } from './backend/github-service';
+import { createSafeStorageVault } from './backend/github-vault';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -36,6 +38,7 @@ app.setPath('userData', path.join(dataDir, 'electron-profile'));
 const devServerUrl = app.isPackaged ? undefined : process.env.VITE_DEV_SERVER_URL;
 let mainWindow: BrowserWindow | null = null;
 let service: AppService;
+let githubService: GitHubService;
 
 function navigationOptions(): { devServerUrl?: string; productionEntryUrl: string } {
   const productionEntryPath = path.join(app.getAppPath(), 'dist', 'index.html');
@@ -163,6 +166,17 @@ function registerIpc(): void {
   handle('tasks:targets', () => service.listTaskTargets());
   handle('tasks:cleanup-queue', () => service.listTaskCleanupQueue());
   handle('tasks:cleanup-retry', () => service.retryTaskCleanup());
+
+  // ------------------------------- github -------------------------------
+  handle('github:status', () => githubService.status());
+  handle('github:connect', (token: string) => githubService.connect(token));
+  handle('github:disconnect', () => githubService.disconnect());
+  handle('github:repos', () => githubService.listAccessibleRepositories());
+  handle('github:added', () => githubService.addedRepositories());
+  handle('github:repo-add', (fullName: string) => githubService.addRepository(fullName));
+  handle('github:repo-remove', (fullName: string) => githubService.removeRepository(fullName));
+  handle('github:repo-detail', (fullName: string) => githubService.getRepositoryDetail(fullName));
+  handle('github:repo-refresh', (fullName: string) => githubService.refreshRepository(fullName));
 
   // ------------------------------- logs --------------------------------
   handle('logs:list', () => service.listLogs());
@@ -311,6 +325,11 @@ if (!gotSingleInstanceLock) {
       gitCommand: process.env.GIT_TREE_GIT || undefined,
     });
     await service.init();
+    githubService = new GitHubService({
+      dataDir,
+      vault: createSafeStorageVault(dataDir, safeStorage),
+      fetchImpl: (url, init) => net.fetch(url, init as never),
+    });
     registerIpc();
     buildMenu();
     createWindow();

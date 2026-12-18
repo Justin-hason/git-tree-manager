@@ -39,6 +39,7 @@ import { basenameOf } from './lib/format';
 import { BranchesView } from './components/BranchesView';
 import { ContextMenu, type ContextMenuItem } from './components/ContextMenu';
 import { CreateWorktreeModal, type CreateDialogInitial } from './components/CreateWorktreeModal';
+import { GitHubView } from './components/GitHubView';
 import { LogsView } from './components/LogsView';
 import { AlertBox, ConfirmDialog } from './components/Modal';
 import { RepositoryProblem } from './components/RepositoryProblem';
@@ -47,16 +48,18 @@ import { TaskMaintenanceModal } from './components/TaskMaintenanceModal';
 import { ToastViewport } from './components/Toast';
 import { WorktreesView } from './components/WorktreesView';
 
-type Page = 'worktrees' | 'branches' | 'logs' | 'settings';
+type Page = 'github' | 'worktrees' | 'branches' | 'logs' | 'settings';
 
-const PAGE_ORDER: Page[] = ['worktrees', 'branches', 'logs', 'settings'];
+const PAGE_ORDER: Page[] = ['github', 'worktrees', 'branches', 'logs', 'settings'];
 const PAGE_TITLES: Record<Page, string> = {
+  github: 'GitHub 项目',
   worktrees: '工作区总览',
   branches: '分支管理',
   logs: '操作日志',
   settings: '设置',
 };
 const PAGE_SUBTITLES: Record<Page, string> = {
+  github: '连接 GitHub 仓库，浏览版本数据与开发活动。',
   worktrees: '用独立工作区并行开发多个分支，同时保持主工作区不受打扰。',
   branches: '查看本地与远程分支、合并状态，以及它们被哪些工作区使用。',
   logs: '每一次 Git 写入操作、命令输出与执行结果都有迹可循。',
@@ -97,10 +100,11 @@ interface SidebarProps {
 }
 
 const NAV_ITEMS: { page: Page; label: string; icon: typeof Layers; shortcut: string }[] = [
-  { page: 'worktrees', label: '工作区', icon: Layers, shortcut: 'Ctrl 1' },
-  { page: 'branches', label: '分支管理', icon: GitBranch, shortcut: 'Ctrl 2' },
-  { page: 'logs', label: '操作日志', icon: ScrollText, shortcut: 'Ctrl 3' },
-  { page: 'settings', label: '设置', icon: Settings, shortcut: 'Ctrl 4' },
+  { page: 'github', label: 'GitHub 项目', icon: GitBranch, shortcut: 'Ctrl 1' },
+  { page: 'worktrees', label: '本地仓库', icon: Layers, shortcut: 'Ctrl 2' },
+  { page: 'branches', label: '分支管理', icon: GitBranch, shortcut: 'Ctrl 3' },
+  { page: 'logs', label: '操作日志', icon: ScrollText, shortcut: 'Ctrl 4' },
+  { page: 'settings', label: '设置', icon: Settings, shortcut: 'Ctrl 5' },
 ];
 
 function Sidebar({
@@ -930,7 +934,7 @@ export default function App() {
       }
       return;
     }
-    if (page === 'settings') return;
+    if (page === 'settings' || page === 'github') return;
     if (!activeRepo) return;
     if (!gitReady) {
       notify('warning', 'Git 环境尚未就绪', gitEnv?.message || '请先完成 Git 安装并重新检测。');
@@ -1006,7 +1010,7 @@ export default function App() {
         }
         return;
       }
-      if (modifier && !event.shiftKey && !event.altKey && ['1', '2', '3', '4'].includes(key)) {
+      if (modifier && !event.shiftKey && !event.altKey && ['1', '2', '3', '4', '5'].includes(key)) {
         event.preventDefault();
         setPage(PAGE_ORDER[Number(key) - 1]);
       }
@@ -1273,6 +1277,7 @@ export default function App() {
           ) : null}
 
           <div className="content-area">
+            {page === 'github' ? <GitHubView /> : null}
             {page === 'worktrees' ? (
               repoProblem && activeRepo ? (
                 <RepositoryProblem

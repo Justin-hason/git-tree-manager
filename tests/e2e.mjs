@@ -475,6 +475,13 @@ async function runMainFlow() {
     }
     await page.getByTestId('logs-filter').selectOption('all');
 
+    console.log('  → GitHub projects page');
+    await page.getByTestId('nav-github').click();
+    await page.waitForSelector('#github-token');
+    assert.match(await page.locator('.github-page').innerText(), /连接你的 GitHub 项目/);
+    await page.waitForTimeout(120);
+    await screenshot(page, 'github-connect');
+
     console.log('  → settings auto-save and persistence');
     await page.getByTestId('nav-settings').click();
     await page.waitForSelector('[data-testid="settings-worktree-root"]');

@@ -15,7 +15,7 @@
     "build": "npm run build:renderer && npm run build:electron",
     "start": "node scripts/start.mjs",
     "typecheck": "tsc --noEmit",
-    "test": "tsx --test tests/backend.test.ts",
+    "test": "tsx --test tests/backend.test.ts tests/github.test.ts",
     "test:e2e": "npm run build && node tests/e2e.mjs",
     "test:packaged": "node tests/packaged-smoke.mjs",
     "test:portable": "node tests/portable-smoke.mjs",
