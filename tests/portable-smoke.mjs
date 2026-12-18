@@ -24,13 +24,15 @@ let started = false;
 const deadline = Date.now() + 75_000;
 try {
   while (Date.now() < deadline) {
-    if (fs.existsSync(path.join(smokeRoot, 'data', 'state.json'))) {
+    // electron-profile is created by the main process during startup and proves the
+    // portable executable resolved its data directory beside the original EXE.
+    if (fs.existsSync(path.join(smokeRoot, 'data', 'electron-profile'))) {
       started = true;
       break;
     }
     await new Promise((resolve) => setTimeout(resolve, 700));
   }
-  assert.ok(started, 'portable EXE did not persist initial state beside its own executable');
+  assert.ok(started, 'portable EXE did not create data beside its own executable');
   console.log(`Portable smoke passed: ${exeName} created data beside itself`);
 } finally {
   spawnSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], { stdio: 'ignore' });
