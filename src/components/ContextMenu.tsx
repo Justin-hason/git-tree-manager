@@ -61,13 +61,11 @@ export function ContextMenu({ x, y, items, onClose, ariaLabel = '操作菜单' }
     window.addEventListener('mousedown', handlePointer, true);
     window.addEventListener('keydown', handleKey, true);
     window.addEventListener('resize', handleDismiss);
-    window.addEventListener('blur', handleDismiss);
     window.addEventListener('scroll', handleDismiss, true);
     return () => {
       window.removeEventListener('mousedown', handlePointer, true);
       window.removeEventListener('keydown', handleKey, true);
       window.removeEventListener('resize', handleDismiss);
-      window.removeEventListener('blur', handleDismiss);
       window.removeEventListener('scroll', handleDismiss, true);
     };
   }, [onClose]);

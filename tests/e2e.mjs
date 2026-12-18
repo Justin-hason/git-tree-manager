@@ -28,6 +28,9 @@ async function launchApp(dataDir) {
     });
     page.on('pageerror', (error) => pageErrors.push(error.stack || error.message));
     await page.waitForLoadState('domcontentloaded');
+    // GitHub-hosted Windows runners do not guarantee foreground focus for a new window; without
+    // this, focus-sensitive menus can be dismissed immediately by the OS.
+    await page.bringToFront().catch(() => undefined);
     // production CSP rejects inline <style> injection, so use the media feature the app supports
     await page.emulateMedia({ reducedMotion: 'reduce' });
     return { app, page, consoleErrors, pageErrors };
@@ -138,6 +141,14 @@ async function runMainFlow() {
     await screenshot(page, 'worktrees-light');
 
     console.log('  → context menu, detail panel, dark theme');
+    await first.app.evaluate(({ BrowserWindow }) => {
+      const win = BrowserWindow.getAllWindows()[0];
+      if (win.isMinimized()) win.restore();
+      win.show();
+      win.focus();
+    });
+    await page.bringToFront().catch(() => undefined);
+    await page.waitForTimeout(250);
     await page.getByTestId('worktree-row-feature-login').click({ button: 'right', position: { x: 40, y: 24 } });
     await page.waitForSelector('.ctx-menu');
     const menuLabels = await page.locator('.ctx-menu .ctx-item').allTextContents();
