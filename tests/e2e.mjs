@@ -141,6 +141,11 @@ async function runMainFlow() {
     await screenshot(page, 'worktrees-light');
 
     console.log('  → context menu, detail panel, dark theme');
+    const featureRow = page.getByTestId('worktree-row-feature-login');
+    // Make sure the row is already in view (and any resulting scroll event has settled) before
+    // opening the context menu; an in-flight scroll would legitimately dismiss the menu.
+    await featureRow.scrollIntoViewIfNeeded();
+    await page.waitForTimeout(250);
     await first.app.evaluate(({ BrowserWindow }) => {
       const win = BrowserWindow.getAllWindows()[0];
       if (win.isMinimized()) win.restore();
@@ -148,9 +153,24 @@ async function runMainFlow() {
       win.focus();
     });
     await page.bringToFront().catch(() => undefined);
-    await page.waitForTimeout(250);
-    await page.getByTestId('worktree-row-feature-login').click({ button: 'right', position: { x: 40, y: 24 } });
-    await page.waitForSelector('.ctx-menu');
+    await page.waitForTimeout(450);
+    await featureRow.click({ button: 'right', position: { x: 40, y: 24 } });
+    try {
+      await page.waitForSelector('.ctx-menu', { timeout: 6000 });
+    } catch (error) {
+      console.log(
+        '  context menu diagnostics:',
+        await page.evaluate(() => ({
+          menus: document.querySelectorAll('.ctx-menu').length,
+          focused: document.hasFocus(),
+          viewport: [window.innerWidth, window.innerHeight],
+          scrollY: window.scrollY,
+          rowRect: document.querySelector('[data-testid="worktree-row-feature-login"]')?.getBoundingClientRect().toJSON(),
+        })),
+      );
+      await screenshot(page, 'context-menu-failure');
+      throw error;
+    }
     const menuLabels = await page.locator('.ctx-menu .ctx-item').allTextContents();
     for (const expected of ['打开工作区文件夹', '在终端中打开', '使用 VS Code 打开', '复制工作区路径', '复制分支名称', '查看详细信息', '刷新工作区状态', '删除 Worktree']) {
       assert.ok(menuLabels.some((label) => label.includes(expected)), `context menu should include ${expected}`);
