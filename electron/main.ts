@@ -10,6 +10,7 @@ import { openInEditor, openInTerminal } from './backend/launcher';
 import { AppService } from './backend/service';
 import { GitHubService } from './backend/github-service';
 import { GitHubLocalGitProvider } from './backend/github-local';
+import { GitHubSyncService } from './backend/github-sync';
 import { createSafeStorageVault } from './backend/github-vault';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -40,6 +41,7 @@ const devServerUrl = app.isPackaged ? undefined : process.env.VITE_DEV_SERVER_UR
 let mainWindow: BrowserWindow | null = null;
 let service: AppService;
 let githubService: GitHubService;
+let syncService: GitHubSyncService;
 
 function navigationOptions(): { devServerUrl?: string; productionEntryUrl: string } {
   const productionEntryPath = path.join(app.getAppPath(), 'dist', 'index.html');
@@ -182,6 +184,27 @@ function registerIpc(): void {
   handle('github:history', (fullName: string, months: number) => githubService.loadRepositoryHistory(fullName, months));
   handle('github:local-repos', () => githubService.listLocalRepositories());
   handle('github:associations-set', (fullName: string, repoIds: string[]) => githubService.setLocalAssociations(fullName, repoIds));
+  handle('github:sync-analysis', async (fullName: string) =>
+    syncService.analyzeRepositories(await githubService.getAssociatedLocalRepositories(fullName)),
+  );
+  handle(
+    'github:sync-preview',
+    async (
+      fullName: string,
+      repositoryId: string,
+      worktreePath: string,
+      action: 'pull' | 'push' | 'merge' | 'fetch' | 'abort-merge',
+      options: { forceWithLease?: boolean },
+    ) => {
+      const repositories = await githubService.getAssociatedLocalRepositories(fullName);
+      const repository = repositories.find((item) => item.id === repositoryId);
+      if (!repository) {
+        throw new AppError('GITHUB_SYNC_REPO_NOT_ASSOCIATED', '该本地仓库没有关联到当前 GitHub 仓库。', repositoryId, '请在“管理关联”中重新关联后再试。');
+      }
+      return syncService.preview({ fullName, repository, worktreePath, action, options });
+    },
+  );
+  handle('github:sync-execute', (fullName: string, confirmationId: string) => syncService.execute(fullName, confirmationId));
 
   // ------------------------------- logs --------------------------------
   handle('logs:list', () => service.listLogs());
@@ -336,6 +359,7 @@ if (!gotSingleInstanceLock) {
       fetchImpl: (url, init) => net.fetch(url, init as never),
       localProvider: new GitHubLocalGitProvider(service.runner, () => service.store.repositories),
     });
+    syncService = new GitHubSyncService(service.runner);
     registerIpc();
     buildMenu();
     createWindow();

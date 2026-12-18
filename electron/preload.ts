@@ -57,6 +57,10 @@ const api: RendererApi = {
     loadHistory: (fullName, months) => invoke('github:history', fullName, months),
     localRepositories: () => invoke('github:local-repos'),
     setLocalAssociations: (fullName, repoIds) => invoke('github:associations-set', fullName, repoIds),
+    syncAnalysis: (fullName) => invoke('github:sync-analysis', fullName),
+    previewSync: (fullName, repositoryId, worktreePath, action, options) =>
+      invoke('github:sync-preview', fullName, repositoryId, worktreePath, action, options),
+    executeSync: (fullName, confirmationId) => invoke('github:sync-execute', fullName, confirmationId),
   },
   logs: {
     list: () => invoke('logs:list'),

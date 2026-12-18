@@ -9,8 +9,10 @@ All notable changes to GitTree are documented in this file. The format follows [
 - **Local/remote commit fusion (phase 4 core).** GitHub repositories now auto-associate local clones by parsing GitHub HTTPS/SSH/git remote URLs; manual override is persisted in the GitHub cache. A GitHub repository can map to multiple local clones and all of their Worktrees are listed independently.
 - **Fused graph sources.** Local history is read read-only through the existing Git CLI runner; identical SHAs are deduplicated and marked remote / local / both. Local-only commits and their parent topology are included in the same version graph, with a source filter, source labels in node details, local association panel and manual association modal.
 - **Tests.** Remote URL parsing, local-only commit fusion, source deduplication and service auto/manual association overrides.
+- **Manual sync and safety confirmation (phase 5 core).** Per-Worktree analysis shows current branch, upstream, ahead/behind, uncommitted changes, conflicts and ongoing merge state, with a sync suggestion. Pull (fast-forward only), Push, Merge, Fetch and abort-merge are never automatic: each produces a preview plan with command, impact, recoverability, warnings and blocking reasons; execution requires a one-time confirmation token, is revalidated against current state, and expires after ten minutes. Dirty Worktrees block Pull/Merge, diverged branches block fast-forward Pull and normal Push, and force-with-lease is a separately labelled high-risk action requiring explicit acknowledgement. Merge conflicts are reported with file names and can be aborted through a separate confirmed action.
+- **Sync UI and tests.** A `同步管理` modal lists every associated local clone/Worktree with suggestions and preview/confirmation panels; tests cover dirty/diverged blocking, force-with-lease risk, stale confirmation rejection, one-time confirmation, merge conflicts and abort-merge.
 
-_Phases 5 (manual sync and risk confirmation) and 6 (full visual redesign/performance) remain in progress._
+_Phase 6 (full visual redesign/performance) remains in progress._
 
 ## [1.5.0] — 2026-12-18
 

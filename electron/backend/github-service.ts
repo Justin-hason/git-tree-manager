@@ -549,4 +549,13 @@ export class GitHubService {
     await this.saveCache();
     return this.buildGraphForEntry(found.entry, found.entry.historyMonths ?? 2);
   }
+
+  async getAssociatedLocalRepositories(fullName: string): Promise<GitHubLocalRepository[]> {
+    await this.ensureCache();
+    const found = this.findEntry(normalizeFullName(fullName));
+    if (!found) {
+      throw new AppError('GITHUB_REPO_NOT_ADDED', '该仓库尚未添加到 GitHub 项目列表。', fullName, '请先添加该仓库。');
+    }
+    return (await this.resolveLocalRepositories(found.entry.info.fullName)).repositories;
+  }
 }

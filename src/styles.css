@@ -4550,6 +4550,211 @@ kbd {
   font-size: 12px;
 }
 
+/* Manual sync */
+.gh-sync-modal {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.gh-sync-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.gh-sync-top .gh-token-hint {
+  margin: 0;
+  line-height: 1.6;
+}
+
+.gh-sync-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 13px;
+  background: var(--surface-2);
+}
+
+.gh-sync-preview-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.gh-sync-preview-head h3 {
+  margin: 3px 0 0;
+  font-family: var(--font-display);
+  font-size: 16px;
+}
+
+.gh-risk-badge {
+  flex: 0 0 auto;
+  padding: 3px 8px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 650;
+}
+
+.gh-risk-low {
+  color: var(--gh-mint);
+  background: var(--gh-mint-soft);
+}
+
+.gh-risk-medium {
+  color: #a56a1a;
+  background: rgba(215, 144, 60, 0.14);
+}
+
+.gh-risk-high {
+  color: #b23b3b;
+  background: rgba(210, 70, 70, 0.14);
+}
+
+.gh-sync-summary {
+  margin: 0;
+  color: var(--text-2);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.gh-sync-warnings {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 8px 9px;
+  border-radius: 9px;
+  color: #a56a1a;
+  background: rgba(215, 144, 60, 0.1);
+  font-size: 10.5px;
+  line-height: 1.55;
+}
+
+.gh-sync-force-ack {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  color: #b23b3b;
+  font-size: 10.5px;
+  line-height: 1.5;
+  cursor: pointer;
+}
+
+.gh-sync-force-ack input {
+  margin-top: 2px;
+  accent-color: #b23b3b;
+}
+
+.gh-sync-preview-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 7px;
+}
+
+.gh-sync-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-height: 360px;
+  overflow: auto;
+}
+
+.gh-sync-repo {
+  padding: 10px 11px;
+  border: 1px solid var(--border-soft);
+  border-radius: 12px;
+  background: var(--surface-2);
+}
+
+.gh-sync-repo-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+  font-size: 11px;
+}
+
+.gh-sync-repo-head span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-4);
+  font-size: 10px;
+}
+
+.gh-sync-worktree {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 9px;
+  padding-top: 9px;
+  border-top: 1px solid var(--border-soft);
+}
+
+.gh-sync-worktree-text {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.gh-sync-branch {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+}
+
+.gh-sync-meta {
+  color: var(--text-3);
+  font-size: 10px;
+  line-height: 1.45;
+}
+
+.gh-sync-path {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-4);
+}
+
+.gh-sync-suggestion {
+  color: var(--text-2);
+  font-size: 10.5px;
+  line-height: 1.45;
+}
+
+.gh-sync-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 5px;
+  flex: 0 0 auto;
+}
+
+.gh-sync-output {
+  max-height: 180px;
+  overflow: auto;
+  margin: 7px 0 0;
+  padding: 8px 9px;
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.08);
+  color: var(--text-2);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 @media (max-width: 1180px) {
   .github-page {
     padding: 16px;

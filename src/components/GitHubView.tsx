@@ -27,6 +27,7 @@ import { call, toErrorInfo } from '../lib/api';
 import { relativeTime } from '../lib/format';
 import { AlertBox, ConfirmDialog, Modal } from './Modal';
 import { GitHubGraphView } from './GitHubGraphView';
+import { GitHubSyncModal } from './GitHubSyncModal';
 
 function repoStats(repo: GitHubRepoSummary) {
   return (
@@ -92,6 +93,7 @@ export function GitHubView() {
   const [selectedLocalIds, setSelectedLocalIds] = useState<Set<string>>(new Set());
   const [localLoading, setLocalLoading] = useState(false);
   const [localSaving, setLocalSaving] = useState(false);
+  const [syncOpen, setSyncOpen] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<AppErrorInfo | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -282,6 +284,15 @@ export function GitHubView() {
       setError(toErrorInfo(localError));
     } finally {
       setLocalSaving(false);
+    }
+  };
+
+  const refreshGraphOnly = async () => {
+    if (!detail) return;
+    try {
+      setGraph(await call(window.gtm.github.graph(detail.info.fullName)));
+    } catch (graphError) {
+      setError(toErrorInfo(graphError));
     }
   };
 
@@ -551,6 +562,9 @@ export function GitHubView() {
                       {graph?.localRepositories.length ?? 0} 个克隆
                       {graph?.associationManual ? ' · 手动关联' : graph && graph.localRepositories.length > 0 ? ' · 自动匹配' : ''}
                     </span>
+                    <button type="button" className="btn btn-secondary btn-sm" onClick={() => setSyncOpen(true)} data-testid="github-sync-open">
+                      同步管理
+                    </button>
                     <button type="button" className="btn btn-secondary btn-sm" onClick={() => void openLocalModal()} data-testid="github-local-manage">
                       管理关联
                     </button>
@@ -736,6 +750,14 @@ export function GitHubView() {
             )}
           </div>
         </Modal>
+      ) : null}
+
+      {syncOpen && detail ? (
+        <GitHubSyncModal
+          fullName={detail.info.fullName}
+          onClose={() => setSyncOpen(false)}
+          onSynced={() => refreshGraphOnly()}
+        />
       ) : null}
 
       {localModalOpen ? (

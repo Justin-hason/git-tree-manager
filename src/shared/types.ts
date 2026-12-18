@@ -331,6 +331,69 @@ export interface GitHubRepositoryGraph {
   localWarnings: string[];
 }
 
+export type GitHubSyncAction = 'pull' | 'push' | 'merge' | 'fetch' | 'abort-merge';
+
+export interface GitHubSyncWorktreeAnalysis {
+  repositoryId: string;
+  repositoryName: string;
+  repositoryPath: string;
+  worktreePath: string;
+  branch: string | null;
+  detached: boolean;
+  headSha: string | null;
+  upstream: string | null;
+  ahead: number;
+  behind: number;
+  dirtyCount: number;
+  conflictFiles: string[];
+  mergeInProgress: boolean;
+  error?: string;
+}
+
+export interface GitHubSyncRepositoryAnalysis {
+  repositoryId: string;
+  repositoryName: string;
+  repositoryPath: string;
+  worktrees: GitHubSyncWorktreeAnalysis[];
+}
+
+export interface GitHubSyncPreview {
+  confirmationId: string;
+  action: GitHubSyncAction;
+  repositoryId: string;
+  repositoryName: string;
+  worktreePath: string;
+  branch: string | null;
+  headSha: string | null;
+  upstream: string | null;
+  ahead: number;
+  behind: number;
+  dirtyCount: number;
+  mergeInProgress: boolean;
+  command: string;
+  title: string;
+  summary: string;
+  impact: string[];
+  warnings: string[];
+  risk: 'low' | 'medium' | 'high';
+  recoverable: boolean;
+  canExecute: boolean;
+  blockingReasons: string[];
+  createdAt: string;
+}
+
+export interface GitHubSyncResult {
+  ok: boolean;
+  action: GitHubSyncAction;
+  repositoryId: string;
+  worktreePath: string;
+  message: string;
+  output: string;
+  conflictFiles: string[];
+  mergeInProgress: boolean;
+  analysis: GitHubSyncWorktreeAnalysis | null;
+}
+
 export interface RepositoryInfo {
   id: string;
   name: string;
@@ -559,6 +622,15 @@ export interface RendererApi {
     loadHistory(fullName: string, months: number): Promise<ApiResult<GitHubRepositoryGraph>>;
     localRepositories(): Promise<ApiResult<GitHubLocalRepository[]>>;
     setLocalAssociations(fullName: string, repoIds: string[]): Promise<ApiResult<GitHubRepositoryGraph>>;
+    syncAnalysis(fullName: string): Promise<ApiResult<GitHubSyncRepositoryAnalysis[]>>;
+    previewSync(
+      fullName: string,
+      repositoryId: string,
+      worktreePath: string,
+      action: GitHubSyncAction,
+      options: { forceWithLease?: boolean },
+    ): Promise<ApiResult<GitHubSyncPreview>>;
+    executeSync(fullName: string, confirmationId: string): Promise<ApiResult<GitHubSyncResult>>;
   };
   logs: {
     list(): Promise<ApiResult<OperationLog[]>>;

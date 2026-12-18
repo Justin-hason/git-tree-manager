@@ -72,6 +72,9 @@ const githubTokenSchema = z
   .refine(noNull, 'GitHub token must not contain NUL')
   .refine((value) => !/\s/.test(value), 'GitHub token must not contain whitespace');
 
+const githubSyncActionSchema = z.enum(['pull', 'push', 'merge', 'fetch', 'abort-merge']);
+const githubSyncOptionsSchema = z.object({ forceWithLease: z.boolean().optional() }).strict();
+
 const worktreeCreateSchema = z
   .object({
     repoId: repoIdSchema,
@@ -255,6 +258,15 @@ export const IPC_ARG_PARSERS: Record<string, ArgParser> = {
     githubRepoNameSchema,
     z.array(z.string().trim().min(1).max(200)).max(100),
   ),
+  'github:sync-analysis': exact(githubRepoNameSchema),
+  'github:sync-preview': exact(
+    githubRepoNameSchema,
+    repoIdSchema,
+    pathSchema,
+    githubSyncActionSchema,
+    githubSyncOptionsSchema,
+  ),
+  'github:sync-execute': exact(githubRepoNameSchema, z.string().min(1).max(64)),
 
   'logs:list': zeroArgs,
   'logs:clear': zeroArgs,
