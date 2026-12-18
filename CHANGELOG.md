@@ -2,7 +2,9 @@
 
 All notable changes to GitTree are documented in this file. The format follows [Keep a Changelog](https://keepachangelog.com/) and versions use [Semantic Versioning](https://semver.org/).
 
-## [Unreleased] — GitTree v1.1 task data layer (phase 1)
+## [1.1.0] — 2026-12-18
+
+_GitTree v1.1 first phase: local Worktree task metadata data layer. Task CRUD UI, IPC endpoints and task panels are planned for later phases._
 
 ### Added
 

@@ -2,7 +2,7 @@
 
 GitTree 是一款本地优先的 Windows 桌面应用，把 Git Worktree 的常用操作变成清晰、可预测的可视化步骤。每个分支可以拥有独立的工作目录，同时开发、互不打扰；所有版本控制操作仍然由本机 Git 完成，GitTree 只负责参数组织、状态展示、交互体验与安全检查。
 
-当前版本：**v1.0.1**（变更见 [CHANGELOG.md](CHANGELOG.md)）。
+当前版本：**v1.1.0**（变更见 [CHANGELOG.md](CHANGELOG.md)）。v1.1.0 是 Worktree 任务管理的第一阶段，新增本地任务元数据的数据结构、schema v2 与迁移能力；任务管理界面/任务操作 API 将在后续阶段提供。
 
 ![工作区总览](screenshots/03-worktrees-light.png)
 
@@ -55,7 +55,7 @@ GitTree-win32-x64/
 在 PowerShell 中进入下载目录后执行：
 
 ```powershell
-$zip = "GitTree-1.0.1-win32-x64.zip"
+$zip = "GitTree-1.1.0-win32-x64.zip"
 $actual = (Get-FileHash -Path $zip -Algorithm SHA256).Hash.ToLowerInvariant()
 $expected = ((Get-Content "$zip.sha256" -Raw).Trim() -split '\s+')[0].ToLowerInvariant()
 "下载文件: $actual"
@@ -181,9 +181,16 @@ npm run dev
 - 启动时刷新所有仓库状态、当前仓库每 20 秒自动刷新、启动时恢复上次使用的仓库。
 - 所有更改自动保存（约 0.55 秒防抖），保存状态实时显示；可一键恢复默认设置（不影响仓库与日志）。
 
+### Worktree 任务数据层（v1.1.0 第一阶段）
+
+- 为每个 Worktree 增加独立的本地任务元数据 `WorktreeTask`：`id`、`worktreeId`、`title`、`description`、`status`、`createdAt`、`updatedAt`、`lastOpenedAt`。
+- 状态固定为四种：`todo`、`in-progress`、`review`、`completed`；`lastOpenedAt` 在任务首次打开前为 `null`。
+- 任务只保存在 GitTree 自己的 `data/state.json` 的 `tasks` 字段中，不会写入 Git 仓库、`.git` 元数据或 Worktree 目录。
+- v1.1.0 只交付数据层：任务 CRUD、IPC 通道和任务管理界面尚未启用；v1.0.1 的仓库、Worktree、分支、日志与设置功能保持不变。
+
 ## 安全与可靠性设计
 
-GitTree 的目标是“让 Worktree 操作可视化，但不重新实现 Git 本身”。v1.0.1 在原有保护之上增加了主进程边界与数据可靠性措施：
+GitTree 的目标是“让 Worktree 操作可视化，但不重新实现 Git 本身”。在原有保护之上，应用提供以下主进程边界、数据可靠性与任务数据措施：
 
 1. **不经过 shell**：所有 Git 命令通过 `execFile` 以参数数组方式直接调用，仓库路径、分支名等不会拼接进 shell 命令，从根源上避免命令注入。
 2. **参数校验**：对象 ID、路径、分支名称在进入 Git 前都会验证；分支名用 `git check-ref-format --branch` 校验，已存在/被占用的分支在预览阶段就会提示。
@@ -290,21 +297,21 @@ npm run test:packaged  # 冒烟测试打包后的 exe（需先运行 test:e2e �
   - Worktree 任务数据层：v1.0.1（schemaVersion 1）→ v2 迁移并完整保留仓库/设置/日志、新安装任务为空、v2 任务保存与重载、四种固定状态与非法任务过滤、任务字段迁移失败时原文件不被覆盖
   - 设置持久化与恢复默认
 - 端到端测试：覆盖首次欢迎页、工作区列表与统计、右键菜单、详情面板、复制到剪贴板、深浅主题、列表/卡片视图、紧凑窗口（≈1120×760）无横向溢出、创建 Worktree 及目录冲突、未提交修改删除拦截与强制删除二次确认、失效记录清理、安全工作区分支切换、Notes API 空附属状态、分支创建/重命名/删除/未合并保护、远程分支、日志、设置自动保存、重启后恢复与恢复默认；所有截图位于 `screenshots/`。
-- 打包与冒烟：本地及 CI 均使用同一份打包脚本；`GitTree-1.0.1-win32-x64.zip`、SHA256 与 GitHub Release 由 Release 工作流自动生成并上传。
+- 打包与冒烟：本地及 CI 均使用同一份打包脚本；`GitTree-1.1.0-win32-x64.zip`、SHA256 与 GitHub Release 由 Release 工作流自动生成并上传。
 
 > `test:packaged` 依赖 `.runtime/e2e` 的数据夹具；单独执行前请先运行一次 `npm run test:e2e`。
 
 ## CI 与发布流程
 
 - **CI（`.github/workflows/ci.yml`）**：每次推送到 `main` 或创建 Pull Request 时，在 `windows-latest` 上执行 `npm ci → npm run typecheck → npm test → npm run build → npm run test:e2e`，并上传 E2E 截图作为构建产物。CI 使用 Node.js 22（npm 10），以便 Electron 与 esbuild 的安装脚本在全新 Runner 上正常执行。
-- **Release（`.github/workflows/release.yml`）**：推送形如 `v1.0.1` 的标签时触发：
+- **Release（`.github/workflows/release.yml`）**：推送形如 `v1.1.0` 的标签时触发：
   1. 校验标签版本与 `package.json` 的 `version` 一致；
   2. 执行类型检查、后端测试、构建与 Electron E2E；
   3. 打出 Windows x64 便携版并运行打包冒烟测试；
   4. 压缩为 `GitTree-<version>-win32-x64.zip`，生成同名 `.sha256` 文件；
   5. 用内置 `GITHUB_TOKEN` 创建 GitHub Release 并上传 zip 与 SHA256。
 
-发布新版本时只需：更新 `package.json` 版本号和 `CHANGELOG.md` → 提交 → 推送标签（例如 `git tag v1.0.1 && git push origin v1.0.1`）。不需要手动上传构建产物。工作流不会在普通 `main` 提交上创建 Release。
+发布新版本时只需：更新 `package.json` 版本号和 `CHANGELOG.md` → 提交 → 推送标签（例如 `git tag v1.1.0 && git push origin v1.1.0`）。不需要手动上传构建产物。工作流不会在普通 `main` 提交上创建 Release。
 
 > 维护提示：推送或修改 `.github/workflows` 下的文件需要 GitHub 凭据具备 `workflow` scope。如果 `git push` 提示缺少该权限，请先执行 `gh auth refresh -h github.com -s workflow`（或使用具有 `workflow` 权限的凭据），再推送工作流文件。
 
