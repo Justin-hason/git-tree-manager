@@ -111,6 +111,23 @@ export interface WorktreeTask {
   lastOpenedAt: string | null;
 }
 
+export interface CreateWorktreeTaskInput {
+  /** Repository used to verify that the worktree currently exists. */
+  repoId: string;
+  worktreeId: string;
+  title: string;
+  description?: string;
+  /** Defaults to 'todo' when omitted. */
+  status?: WorktreeTaskStatus;
+}
+
+/** Only mutable fields are accepted; task ID, worktree ID and createdAt are system-managed. */
+export interface UpdateWorktreeTaskInput {
+  title?: string;
+  description?: string;
+  status?: WorktreeTaskStatus;
+}
+
 export interface RepositoryInfo {
   id: string;
   name: string;

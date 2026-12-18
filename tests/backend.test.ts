@@ -1123,8 +1123,7 @@ test('GitTree hardening: concurrency, IPC validation, navigation and state migra
         lastOpenedAt: '2026-12-18T10:10:00.000Z',
       },
     ];
-    store.tasks = tasks.map((task) => ({ ...task }));
-    await store.persist();
+    for (const task of tasks) await store.addTask(task);
     await store.flush();
 
     const statePath = path.join(taskDir, 'state.json');
@@ -1146,13 +1145,11 @@ test('GitTree hardening: concurrency, IPC validation, navigation and state migra
     assert.equal(reloaded.lastRepoId, repository.id);
 
     // Updating a task and persisting again keeps every task on disk.
-    reloaded.tasks[1] = {
-      ...reloaded.tasks[1],
+    await reloaded.updateTask(tasks[1].id, {
       status: 'completed',
       updatedAt: '2026-12-18T11:00:00.000Z',
       lastOpenedAt: '2026-12-18T11:00:00.000Z',
-    };
-    await reloaded.persist();
+    });
     await reloaded.flush();
     const third = new Store(taskDir);
     await third.load();
@@ -1300,6 +1297,590 @@ test('GitTree hardening: concurrency, IPC validation, navigation and state migra
     const fresh = JSON.parse(fs.readFileSync(corruptPath, 'utf8'));
     assert.equal(fresh.schemaVersion, CURRENT_SCHEMA_VERSION);
     assert.equal(fs.readFileSync(path.join(corruptDir, corruptFiles[0]), 'utf8'), corruptRaw);
+  });
+});
+
+test('GitTree v1.2 task management backend', async (t) => {
+  const sleep = (ms = 10): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
+  const suiteRoot = path.join(runRoot, 'task-suite');
+
+  const initTaskRepo = (repoDir: string, branches: string[]): void => {
+    fs.mkdirSync(repoDir, { recursive: true });
+    git(repoDir, 'init', '-b', 'main');
+    git(repoDir, 'config', 'user.email', 'tester@example.com');
+    git(repoDir, 'config', 'user.name', 'GitTree Tester');
+    write(path.join(repoDir, 'README.md'), '# Task fixture repository\n');
+    git(repoDir, 'add', '.');
+    git(repoDir, 'commit', '-m', 'initial commit');
+    for (const branch of branches) git(repoDir, 'branch', branch, 'main');
+  };
+
+  const setupMainEnv = async (root: string) => {
+    const repoPath = path.join(root, 'repo');
+    initTaskRepo(repoPath, ['feature/a', 'feature/b']);
+    const worktreesRoot = path.join(root, 'worktrees');
+    fs.mkdirSync(worktreesRoot, { recursive: true });
+    const dataDir = path.join(root, 'data');
+    const service = new AppService({ dataDir });
+    await service.init();
+    let repository = await service.addRepository(repoPath);
+    const repoId = repository.id;
+    const mainWorktree = repository.worktrees.find((item) => item.isMain);
+    assert.ok(mainWorktree, 'main worktree should be reported');
+    repository = await service.createWorktree({
+      repoId,
+      mode: 'existing',
+      branch: 'feature/a',
+      parentDir: worktreesRoot,
+      folderName: 'wt-a',
+    });
+    const wtA = findWorktree(repository, path.join(worktreesRoot, 'wt-a'));
+    repository = await service.createWorktree({
+      repoId,
+      mode: 'existing',
+      branch: 'feature/b',
+      parentDir: worktreesRoot,
+      folderName: 'wt-b',
+    });
+    const wtB = findWorktree(repository, path.join(worktreesRoot, 'wt-b'));
+    return { root, repoPath, worktreesRoot, dataDir, service, repoId, mainWorktree, wtA, wtB };
+  };
+
+  const env = await setupMainEnv(path.join(suiteRoot, 'main-env'));
+  const { service, repoId, wtA, wtB, mainWorktree, repoPath, worktreesRoot, dataDir } = env;
+  const statePath = path.join(dataDir, 'state.json');
+  const state: { taskA1?: WorktreeTask; taskA2?: WorktreeTask; taskB1?: WorktreeTask } = {};
+
+  const readState = () => JSON.parse(fs.readFileSync(statePath, 'utf8'));
+
+  await t.test('creates multiple tasks for one worktree and isolates tasks across worktrees', async () => {
+    const taskA1 = await service.createTask({
+      repoId,
+      worktreeId: wtA.id,
+      title: '实现任务后端',
+      description: 'Store 与 AppService 任务接口',
+    });
+    assert.ok(taskA1.id.length > 0);
+    assert.equal(taskA1.worktreeId, wtA.id);
+    assert.equal(taskA1.title, '实现任务后端');
+    assert.equal(taskA1.description, 'Store 与 AppService 任务接口');
+    assert.equal(taskA1.status, 'todo');
+    assert.equal(taskA1.lastOpenedAt, null);
+    assert.equal(taskA1.createdAt, taskA1.updatedAt);
+    assert.ok(Number.isFinite(Date.parse(taskA1.createdAt)));
+
+    await sleep(5);
+    const taskA2 = await service.createTask({
+      repoId,
+      worktreeId: wtA.id,
+      title: '  第二项任务  ',
+      description: '',
+    });
+    assert.equal(taskA2.title, '第二项任务', 'title should be trimmed');
+    assert.equal(taskA2.description, '');
+    assert.equal(taskA2.status, 'todo');
+    assert.notEqual(taskA2.id, taskA1.id);
+    assert.equal(taskA2.createdAt, taskA2.updatedAt);
+
+    const taskB1 = await service.createTask({ repoId, worktreeId: wtB.id, title: 'B 工作区任务' });
+    assert.equal(taskB1.worktreeId, wtB.id);
+
+    assert.deepEqual((await service.listTasks(wtA.id)).map((task) => task.id), [taskA1.id, taskA2.id]);
+    assert.deepEqual((await service.listTasks(wtB.id)).map((task) => task.id), [taskB1.id]);
+    assert.deepEqual(await service.listTasks(mainWorktree.id), []);
+    assert.equal((await service.listTasks(wtA.id)).some((task) => task.id === taskB1.id), false);
+
+    // Store never exposes its internal task objects: mutating returned data has no effect.
+    const listed = await service.listTasks(wtA.id);
+    listed[0].title = '外部篡改';
+    listed.push({ ...taskA1, id: 'injected-task' });
+    assert.equal((await service.listTasks(wtA.id))[0].title, '实现任务后端');
+    assert.equal((await service.listTasks(wtA.id)).length, 2);
+    const storeCopy = service.store.getTaskById(taskA1.id);
+    assert.ok(storeCopy);
+    storeCopy.title = 'Storage tamper';
+    assert.equal(service.store.getTaskById(taskA1.id)?.title, '实现任务后端');
+    assert.equal(service.store.getTaskById('missing-task'), undefined);
+
+    // Task writes only change state.json, never Git metadata or the worktree directories.
+    const saved = readState();
+    assert.equal(saved.schemaVersion, 2);
+    assert.deepEqual(saved.tasks.map((task: WorktreeTask) => task.id).sort(), [taskA1.id, taskA2.id, taskB1.id].sort());
+    assert.equal(git(wtA.path, 'status', '--porcelain'), '');
+    assert.equal(git(wtB.path, 'status', '--porcelain'), '');
+    const userVisibleFiles = (dir: string) => fs.readdirSync(dir).filter((name) => name !== '.git').sort().join(',');
+    assert.equal(userVisibleFiles(wtA.path), 'README.md');
+    assert.equal(userVisibleFiles(wtB.path), 'README.md');
+
+    state.taskA1 = taskA1;
+    state.taskA2 = taskA2;
+    state.taskB1 = taskB1;
+  });
+
+  await t.test('validates task creation input and requires an existing worktree', async () => {
+    await assert.rejects(
+      service.createTask({ repoId: 'no-such-repo', worktreeId: wtA.id, title: 'x' }),
+      expectCode('REPO_NOT_FOUND'),
+    );
+    await assert.rejects(
+      service.createTask({ repoId, worktreeId: 'no-such-worktree', title: 'x' }),
+      expectCode('WORKTREE_NOT_FOUND'),
+    );
+    await assert.rejects(service.createTask({ repoId, worktreeId: wtA.id, title: '' }), expectCode('INVALID_TASK_TITLE'));
+    await assert.rejects(service.createTask({ repoId, worktreeId: wtA.id, title: '   ' }), expectCode('INVALID_TASK_TITLE'));
+    await assert.rejects(
+      service.createTask({ repoId, worktreeId: wtA.id, title: 'x'.repeat(101) }),
+      expectCode('INVALID_TASK_TITLE'),
+    );
+    await assert.rejects(
+      service.createTask({ repoId, worktreeId: wtA.id, title: 123 as unknown as string }),
+      expectCode('INVALID_TASK_TITLE'),
+    );
+    await assert.rejects(
+      service.createTask({ repoId, worktreeId: wtA.id, title: 'ok', description: 'd'.repeat(2001) }),
+      expectCode('INVALID_TASK_DESCRIPTION'),
+    );
+    await assert.rejects(
+      service.createTask({ repoId, worktreeId: wtA.id, title: 'ok', description: 123 as unknown as string }),
+      expectCode('INVALID_TASK_DESCRIPTION'),
+    );
+    await assert.rejects(
+      service.createTask({ repoId, worktreeId: wtA.id, title: 'ok', status: 'blocked' as never }),
+      expectCode('INVALID_TASK_STATUS'),
+    );
+    assert.equal((await service.listTasks(wtA.id)).length, 2, 'invalid creates must not add tasks');
+
+    // Exact boundary values are accepted; status on creation is optional and validated when supplied.
+    const boundary = await service.createTask({
+      repoId,
+      worktreeId: wtA.id,
+      title: '标'.repeat(100),
+      description: '描'.repeat(2000),
+      status: 'review',
+    });
+    assert.equal(boundary.title.length, 100);
+    assert.equal(boundary.description.length, 2000);
+    assert.equal(boundary.status, 'review');
+    assert.equal(await service.deleteTask(boundary.id), true);
+    assert.equal((await service.listTasks(wtA.id)).length, 2);
+
+    // A worktree that has been deleted (and is no longer listed by Git) cannot receive new tasks.
+    const tempPath = path.join(worktreesRoot, 'wt-removed-before-task');
+    let repository = await service.createWorktree({
+      repoId,
+      mode: 'new',
+      newBranch: 'task/removed-target',
+      baseRef: 'main',
+      parentDir: worktreesRoot,
+      folderName: 'wt-removed-before-task',
+    });
+    const tempWt = findWorktree(repository, tempPath);
+    repository = await service.removeWorktree({ repoId, path: tempPath, force: false });
+    assert.equal(repository.worktrees.some((item) => item.id === tempWt.id), false);
+    await assert.rejects(
+      service.createTask({ repoId, worktreeId: tempWt.id, title: '不应创建' }),
+      expectCode('WORKTREE_NOT_FOUND'),
+    );
+    assert.deepEqual(await service.listTasks(tempWt.id), []);
+  });
+
+  await t.test('updates title and description, preserves immutable fields and updates updatedAt', async () => {
+    const original = state.taskA1;
+    assert.ok(original);
+    await sleep(10);
+    const updated = await service.updateTask(original.id, {
+      title: '  更新后的标题  ',
+      description: '更新后的描述',
+    });
+    assert.equal(updated.id, original.id);
+    assert.equal(updated.worktreeId, original.worktreeId);
+    assert.equal(updated.title, '更新后的标题');
+    assert.equal(updated.description, '更新后的描述');
+    assert.equal(updated.status, original.status);
+    assert.equal(updated.createdAt, original.createdAt);
+    assert.equal(updated.lastOpenedAt, original.lastOpenedAt);
+    assert.ok(updated.updatedAt > original.updatedAt);
+
+    await sleep(6);
+    const descriptionOnly = await service.updateTask(original.id, { description: '只修改描述' });
+    assert.equal(descriptionOnly.title, '更新后的标题');
+    assert.equal(descriptionOnly.description, '只修改描述');
+    assert.equal(descriptionOnly.createdAt, original.createdAt);
+    assert.ok(descriptionOnly.updatedAt > updated.updatedAt);
+
+    const snapshot = service.store.getTaskById(original.id);
+    const forbiddenInputs: Record<string, unknown>[] = [
+      { id: 'hacked' },
+      { taskId: 'hacked' },
+      { worktreeId: wtB.id },
+      { createdAt: '2000-01-01T00:00:00.000Z' },
+      { lastOpenedAt: '2026-01-01T00:00:00.000Z' },
+    ];
+    for (const forbidden of forbiddenInputs) {
+      await assert.rejects(
+        service.updateTask(original.id, { title: '不应生效', ...forbidden } as never),
+        expectCode('TASK_FIELD_NOT_EDITABLE'),
+      );
+    }
+    await assert.rejects(
+      service.updateTask(original.id, { unknownField: 'x' } as never),
+      expectCode('INVALID_TASK_UPDATE'),
+    );
+    await assert.rejects(service.updateTask(original.id, {}), expectCode('INVALID_TASK_UPDATE'));
+    await assert.rejects(service.updateTask(original.id, { title: '   ' }), expectCode('INVALID_TASK_TITLE'));
+    await assert.rejects(service.updateTask(original.id, { title: 'x'.repeat(101) }), expectCode('INVALID_TASK_TITLE'));
+    await assert.rejects(
+      service.updateTask(original.id, { description: 'd'.repeat(2001) }),
+      expectCode('INVALID_TASK_DESCRIPTION'),
+    );
+    await assert.rejects(
+      service.updateTask(original.id, { status: 'blocked' as never }),
+      expectCode('INVALID_TASK_STATUS'),
+    );
+    assert.deepEqual(service.store.getTaskById(original.id), snapshot, 'failed updates must not change the task');
+    state.taskA1 = descriptionOnly;
+  });
+
+  await t.test('supports all four statuses, rejects invalid statuses and records lastOpenedAt only via markTaskOpened', async () => {
+    let task = state.taskA2;
+    assert.ok(task);
+    for (const status of WORKTREE_TASK_STATUSES) {
+      await sleep(6);
+      const previousUpdatedAt = task.updatedAt;
+      const next = await service.updateTaskStatus(task.id, status);
+      assert.equal(next.status, status);
+      assert.equal(next.title, task.title);
+      assert.equal(next.description, task.description);
+      assert.equal(next.createdAt, task.createdAt);
+      assert.equal(next.lastOpenedAt, null);
+      assert.ok(next.updatedAt > previousUpdatedAt);
+      task = next;
+    }
+    state.taskA2 = task;
+
+    const beforeInvalid = service.store.getTaskById(task.id);
+    for (const invalid of ['blocked', '', 'in_progress', undefined, null, 3]) {
+      await assert.rejects(
+        service.updateTaskStatus(task.id, invalid as never),
+        expectCode('INVALID_TASK_STATUS'),
+      );
+    }
+    assert.deepEqual(service.store.getTaskById(task.id), beforeInvalid);
+
+    await sleep(8);
+    const opened = await service.markTaskOpened(task.id);
+    assert.ok(opened.lastOpenedAt);
+    assert.ok(Number.isFinite(Date.parse(opened.lastOpenedAt)));
+    assert.equal(opened.updatedAt, task.updatedAt, 'opening a task must not change updatedAt');
+    assert.equal(opened.createdAt, task.createdAt);
+    assert.equal(opened.status, task.status);
+    assert.equal(opened.title, task.title);
+
+    await sleep(8);
+    const openedAgain = await service.markTaskOpened(task.id);
+    assert.ok(openedAgain.lastOpenedAt && opened.lastOpenedAt);
+    assert.ok(openedAgain.lastOpenedAt > opened.lastOpenedAt);
+    assert.equal(openedAgain.updatedAt, task.updatedAt);
+    state.taskA2 = openedAgain;
+  });
+
+  await t.test('deletes tasks and reports structured errors for missing tasks', async () => {
+    const target = state.taskA1;
+    assert.ok(target);
+    assert.equal(await service.deleteTask(target.id), true);
+    assert.equal(service.store.getTaskById(target.id), undefined);
+    assert.deepEqual((await service.listTasks(wtA.id)).map((task) => task.id), [state.taskA2!.id]);
+    assert.equal(await service.deleteTask(target.id).then(() => false, (error: AppError) => error.code === 'TASK_NOT_FOUND'), true);
+    await assert.rejects(service.updateTask(target.id, { title: '已删除' }), expectCode('TASK_NOT_FOUND'));
+    await assert.rejects(service.updateTaskStatus(target.id, 'todo'), expectCode('TASK_NOT_FOUND'));
+    await assert.rejects(service.markTaskOpened(target.id), expectCode('TASK_NOT_FOUND'));
+    assert.deepEqual(await service.listTasks('worktree-without-tasks'), []);
+    state.taskA1 = undefined;
+  });
+
+  await t.test('persists tasks and reloads them intact without changing schemaVersion', async () => {
+    await service.store.flush();
+    const expectedA = await service.listTasks(wtA.id);
+    const expectedB = await service.listTasks(wtB.id);
+    const saved = readState();
+    assert.equal(saved.schemaVersion, 2);
+    assert.deepEqual(saved.tasks, service.store.tasks);
+
+    const reloaded = new AppService({ dataDir });
+    await reloaded.init();
+    assert.equal(reloaded.store.readOnly, false);
+    assert.deepEqual(await reloaded.listTasks(wtA.id), expectedA);
+    assert.deepEqual(await reloaded.listTasks(wtB.id), expectedB);
+    assert.deepEqual(reloaded.store.tasks, service.store.tasks);
+    assert.equal(reloaded.store.tasks.some((task) => task.id === state.taskA1?.id), false);
+    assert.ok(reloaded.store.tasks.some((task) => task.id === state.taskA2?.id && task.status === 'completed' && task.lastOpenedAt));
+    assert.ok(reloaded.store.tasks.some((task) => task.id === state.taskB1?.id));
+    assert.deepEqual(fs.readdirSync(dataDir).filter((name) => name.startsWith('state.backup-')), []);
+  });
+
+  await t.test('handles concurrent updates and deletes without losing tasks or throwing unexpected errors', async () => {
+    const concurrent = await service.createTask({ repoId, worktreeId: wtA.id, title: '并发测试任务' });
+    const [titleResult, statusResult] = await Promise.all([
+      service.updateTask(concurrent.id, { title: '并发标题', description: '并发描述' }),
+      service.updateTaskStatus(concurrent.id, 'in-progress'),
+    ]);
+    assert.equal(titleResult.id, concurrent.id);
+    assert.equal(statusResult.id, concurrent.id);
+    const afterUpdates = service.store.getTaskById(concurrent.id);
+    assert.ok(afterUpdates);
+    assert.equal(afterUpdates.title, '并发标题');
+    assert.equal(afterUpdates.description, '并发描述');
+    assert.equal(afterUpdates.status, 'in-progress');
+
+    const deleteOutcomes = await Promise.allSettled([
+      service.deleteTask(concurrent.id),
+      service.deleteTask(concurrent.id),
+    ]);
+    assert.equal(deleteOutcomes.filter((outcome) => outcome.status === 'fulfilled').length, 1);
+    const rejectedDelete = deleteOutcomes.find((outcome) => outcome.status === 'rejected') as PromiseRejectedResult | undefined;
+    assert.ok(rejectedDelete && rejectedDelete.reason instanceof AppError && rejectedDelete.reason.code === 'TASK_NOT_FOUND');
+    assert.equal(service.store.getTaskById(concurrent.id), undefined);
+
+    const racing = await service.createTask({ repoId, worktreeId: wtB.id, title: '删除与打开并发任务' });
+    const raceOutcomes = await Promise.allSettled([service.markTaskOpened(racing.id), service.deleteTask(racing.id)]);
+    assert.equal(raceOutcomes[1].status, 'fulfilled');
+    if (raceOutcomes[0].status === 'rejected') {
+      assert.equal((raceOutcomes[0].reason as AppError).code, 'TASK_NOT_FOUND');
+    }
+    assert.equal(service.store.getTaskById(racing.id), undefined);
+    assert.deepEqual((await service.listTasks(wtA.id)).map((task) => task.id), [state.taskA2!.id]);
+    assert.deepEqual((await service.listTasks(wtB.id)).map((task) => task.id), [state.taskB1!.id]);
+  });
+
+  await t.test('rejects task mutations in read-only protection mode and leaves the original file untouched', async () => {
+    const readonlyDir = path.join(suiteRoot, 'readonly');
+    fs.mkdirSync(readonlyDir, { recursive: true });
+    const futureState = {
+      schemaVersion: 999,
+      repositories: [],
+      settings: {},
+      logs: [],
+      lastRepoId: null,
+      tasks: [],
+    };
+    const readonlyPath = path.join(readonlyDir, 'state.json');
+    const originalRaw = JSON.stringify(futureState, null, 2);
+    write(readonlyPath, originalRaw);
+    const timestamp = '2026-12-18T12:00:00.000Z';
+    const sampleTask: WorktreeTask = {
+      id: 'readonly-task',
+      worktreeId: 'readonly-worktree',
+      title: '只读任务',
+      description: '',
+      status: 'todo',
+      createdAt: timestamp,
+      updatedAt: timestamp,
+      lastOpenedAt: null,
+    };
+    const store = new Store(readonlyDir);
+    await store.load();
+    assert.equal(store.readOnly, true);
+    await assert.rejects(store.addTask(sampleTask), expectCode('STATE_READ_ONLY'));
+    await assert.rejects(store.updateTask(sampleTask.id, { title: 'x' }), expectCode('STATE_READ_ONLY'));
+    await assert.rejects(store.deleteTask(sampleTask.id), expectCode('STATE_READ_ONLY'));
+    await assert.rejects(store.deleteTasksByWorktree(sampleTask.worktreeId), expectCode('STATE_READ_ONLY'));
+    await assert.rejects(store.removeRepositoryAndTasks('repo', [sampleTask.worktreeId]), expectCode('STATE_READ_ONLY'));
+    assert.deepEqual(store.tasks, []);
+    assert.equal(fs.readFileSync(readonlyPath, 'utf8'), originalRaw);
+
+    const readonlyService = new AppService({ dataDir: readonlyDir });
+    await readonlyService.init();
+    await assert.rejects(readonlyService.updateTask(sampleTask.id, { title: 'x' }), expectCode('STATE_READ_ONLY'));
+    await assert.rejects(readonlyService.updateTaskStatus(sampleTask.id, 'review'), expectCode('STATE_READ_ONLY'));
+    await assert.rejects(readonlyService.deleteTask(sampleTask.id), expectCode('STATE_READ_ONLY'));
+    await assert.rejects(readonlyService.markTaskOpened(sampleTask.id), expectCode('STATE_READ_ONLY'));
+    assert.equal(fs.readFileSync(readonlyPath, 'utf8'), originalRaw);
+  });
+
+  await t.test('clears tasks only after a worktree is deleted successfully', async () => {
+    const cleanupPath = path.join(worktreesRoot, 'task-remove');
+    let repository = await service.createWorktree({
+      repoId,
+      mode: 'new',
+      newBranch: 'task/remove-me',
+      baseRef: 'main',
+      parentDir: worktreesRoot,
+      folderName: 'task-remove',
+    });
+    const cleanupWt = findWorktree(repository, cleanupPath);
+    const cleanupTask1 = await service.createTask({ repoId, worktreeId: cleanupWt.id, title: '待清理任务 1' });
+    const cleanupTask2 = await service.createTask({ repoId, worktreeId: cleanupWt.id, title: '待清理任务 2' });
+    const unrelatedBefore = (await service.store.tasks)
+      .filter((task) => task.worktreeId === wtA.id || task.worktreeId === wtB.id)
+      .map((task) => task.id)
+      .sort();
+
+    // Failed Git deletion: tasks must be retained.
+    write(path.join(cleanupPath, 'dirty.txt'), 'uncommitted change\n');
+    await assert.rejects(
+      service.removeWorktree({ repoId, path: cleanupPath, force: false }),
+      expectCode('DIRTY_WORKTREE'),
+    );
+    assert.deepEqual((await service.listTasks(cleanupWt.id)).map((task) => task.id), [cleanupTask1.id, cleanupTask2.id]);
+    assert.ok(fs.existsSync(path.join(cleanupPath, 'dirty.txt')));
+    assert.deepEqual(readState().tasks.filter((task: WorktreeTask) => task.worktreeId === cleanupWt.id).map((task: WorktreeTask) => task.id), [cleanupTask1.id, cleanupTask2.id]);
+
+    // Successful forced deletion: only this worktree's tasks are removed.
+    repository = await service.removeWorktree({ repoId, path: cleanupPath, force: true });
+    assert.equal(repository.worktrees.some((item) => item.id === cleanupWt.id), false);
+    assert.deepEqual(await service.listTasks(cleanupWt.id), []);
+    assert.equal(service.store.getTaskById(cleanupTask1.id), undefined);
+    assert.equal(service.store.getTaskById(cleanupTask2.id), undefined);
+    assert.equal(readState().tasks.some((task: WorktreeTask) => task.worktreeId === cleanupWt.id), false);
+    assert.deepEqual(
+      (await service.store.tasks).filter((task) => task.worktreeId === wtA.id || task.worktreeId === wtB.id).map((task) => task.id).sort(),
+      unrelatedBefore,
+    );
+  });
+
+  await t.test('prune clears tasks only for worktrees confirmed removed and never on scan failure', async () => {
+    let repository = await service.createWorktree({
+      repoId,
+      mode: 'new',
+      newBranch: 'task/prune-unlocked',
+      baseRef: 'main',
+      parentDir: worktreesRoot,
+      folderName: 'task-prune-unlocked',
+    });
+    const unlockedWt = findWorktree(repository, path.join(worktreesRoot, 'task-prune-unlocked'));
+    repository = await service.createWorktree({
+      repoId,
+      mode: 'new',
+      newBranch: 'task/prune-locked',
+      baseRef: 'main',
+      parentDir: worktreesRoot,
+      folderName: 'task-prune-locked',
+    });
+    const lockedWt = findWorktree(repository, path.join(worktreesRoot, 'task-prune-locked'));
+    const unlockedTask = await service.createTask({ repoId, worktreeId: unlockedWt.id, title: '未锁定失效任务' });
+    const lockedTask = await service.createTask({ repoId, worktreeId: lockedWt.id, title: '锁定失效任务' });
+    const unrelatedBefore = (await service.store.tasks)
+      .filter((task) => task.worktreeId === wtA.id || task.worktreeId === wtB.id)
+      .map((task) => task.id)
+      .sort();
+
+    git(repoPath, 'worktree', 'lock', '--reason', 'prune test', lockedWt.path);
+    fs.rmSync(unlockedWt.path, { recursive: true, force: true });
+    fs.rmSync(lockedWt.path, { recursive: true, force: true });
+    await assert.rejects(
+      service.createTask({ repoId, worktreeId: unlockedWt.id, title: '目录缺失时不应创建任务' }),
+      expectCode('WORKTREE_MISSING'),
+    );
+
+    // Repository inaccessible: Git worktree list fails; prune must fail and keep all tasks.
+    const awayPath = `${repoPath}-temporarily-away`;
+    fs.renameSync(repoPath, awayPath);
+    try {
+      await assert.rejects(
+        service.pruneWorktrees(repoId),
+        (error: unknown) =>
+          error instanceof AppError && ['PATH_NOT_FOUND', 'GIT_FAILED', 'REPOSITORY_UNAVAILABLE'].includes(error.code),
+      );
+    } finally {
+      fs.renameSync(awayPath, repoPath);
+    }
+    assert.equal(service.store.getTaskById(unlockedTask.id)?.id, unlockedTask.id);
+    assert.equal(service.store.getTaskById(lockedTask.id)?.id, lockedTask.id);
+
+    // First prune: the unlocked missing worktree is removed, the locked one survives.
+    const firstPrune = await service.pruneWorktrees(repoId);
+    assert.equal(service.store.getTaskById(unlockedTask.id), undefined);
+    assert.equal(service.store.getTaskById(lockedTask.id)?.id, lockedTask.id);
+    assert.equal(firstPrune.repository.worktrees.some((item) => item.id === unlockedWt.id), false);
+    assert.equal(firstPrune.repository.worktrees.some((item) => item.id === lockedWt.id), true);
+    assert.deepEqual(
+      (await service.store.tasks).filter((task) => task.worktreeId === wtA.id || task.worktreeId === wtB.id).map((task) => task.id).sort(),
+      unrelatedBefore,
+    );
+
+    // After unlocking, the second prune removes the record and its task.
+    git(repoPath, 'worktree', 'unlock', lockedWt.path);
+    const secondPrune = await service.pruneWorktrees(repoId);
+    assert.equal(service.store.getTaskById(lockedTask.id), undefined);
+    assert.equal(secondPrune.repository.worktrees.some((item) => item.id === lockedWt.id), false);
+    assert.deepEqual(await service.listTasks(lockedWt.id), []);
+  });
+
+  await t.test('relocation keeps tasks and repository removal clears only that repository tasks atomically', async () => {
+    const lifecycleRoot = path.join(suiteRoot, 'lifecycle');
+    const repoAPath = path.join(lifecycleRoot, 'Repo A');
+    const repoBPath = path.join(lifecycleRoot, 'Repo B');
+    initTaskRepo(repoAPath, ['feature/x']);
+    initTaskRepo(repoBPath, ['feature/x']);
+    const lifecycleData = path.join(lifecycleRoot, 'data');
+    const lifecycle = new AppService({ dataDir: lifecycleData });
+    await lifecycle.init();
+
+    let infoA = await lifecycle.addRepository(repoAPath);
+    const idA = infoA.id;
+    const worktreesA = path.join(lifecycleRoot, 'worktrees-a');
+    fs.mkdirSync(worktreesA, { recursive: true });
+    infoA = await lifecycle.createWorktree({
+      repoId: idA,
+      mode: 'existing',
+      branch: 'feature/x',
+      parentDir: worktreesA,
+      folderName: 'wt-a',
+    });
+    const linkedA = findWorktree(infoA, path.join(worktreesA, 'wt-a'));
+    const taskALinked = await lifecycle.createTask({ repoId: idA, worktreeId: linkedA.id, title: 'A 仓库链接工作区任务' });
+
+    let infoB = await lifecycle.addRepository(repoBPath);
+    const idB = infoB.id;
+    const worktreesB = path.join(lifecycleRoot, 'worktrees-b');
+    fs.mkdirSync(worktreesB, { recursive: true });
+    infoB = await lifecycle.createWorktree({
+      repoId: idB,
+      mode: 'existing',
+      branch: 'feature/x',
+      parentDir: worktreesB,
+      folderName: 'wt-b',
+    });
+    const linkedB = findWorktree(infoB, path.join(worktreesB, 'wt-b'));
+    const taskB = await lifecycle.createTask({ repoId: idB, worktreeId: linkedB.id, title: 'B 仓库任务' });
+
+    // Relocating the repository changes its stored path but must not drop any task data.
+    const movedAPath = path.join(lifecycleRoot, 'Repo A moved');
+    fs.renameSync(repoAPath, movedAPath);
+    const relocated = await lifecycle.relocateRepository(idA, movedAPath);
+    assert.equal(relocated.id, idA);
+    assert.equal(relocated.path, movedAPath);
+    assert.deepEqual((await lifecycle.listTasks(linkedA.id)).map((task) => task.id), [taskALinked.id]);
+    assert.equal(lifecycle.store.getTaskById(taskALinked.id)?.title, 'A 仓库链接工作区任务');
+    const savedAfterRelocate = JSON.parse(fs.readFileSync(path.join(lifecycleData, 'state.json'), 'utf8'));
+    assert.equal(savedAfterRelocate.repositories.find((repo: { id: string }) => repo.id === idA).path, movedAPath);
+    assert.ok(savedAfterRelocate.tasks.some((task: WorktreeTask) => task.id === taskALinked.id));
+
+    // A task on the relocated main worktree must also be cleared when the repository is removed.
+    const relocatedMain = relocated.worktrees.find((item) => item.isMain);
+    assert.ok(relocatedMain);
+    const taskAMain = await lifecycle.createTask({ repoId: idA, worktreeId: relocatedMain.id, title: 'A 仓库主工作区任务' });
+    assert.equal(await lifecycle.removeRepository(idA), true);
+    assert.equal(lifecycle.store.getRepository(idA), undefined);
+    assert.equal(lifecycle.store.getTaskById(taskALinked.id), undefined);
+    assert.equal(lifecycle.store.getTaskById(taskAMain.id), undefined);
+    assert.deepEqual(await lifecycle.listTasks(linkedA.id), []);
+    assert.deepEqual(await lifecycle.listTasks(relocatedMain.id), []);
+
+    // Repository B and its tasks are untouched.
+    assert.ok(lifecycle.store.getRepository(idB));
+    assert.deepEqual((await lifecycle.listTasks(linkedB.id)).map((task) => task.id), [taskB.id]);
+    assert.equal(lifecycle.store.getTaskById(taskB.id)?.title, 'B 仓库任务');
+
+    // Repository removal and task cleanup were persisted together in the same state file.
+    await lifecycle.store.flush();
+    const persisted = new Store(lifecycleData);
+    await persisted.load();
+    assert.equal(persisted.readOnly, false);
+    assert.equal(persisted.repositories.some((repo) => repo.id === idA), false);
+    assert.equal(persisted.repositories.some((repo) => repo.id === idB), true);
+    assert.deepEqual(persisted.tasks.map((task) => task.id), [taskB.id]);
+    assert.equal(persisted.lastRepoId === idA, false);
   });
 });
 

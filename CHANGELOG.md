@@ -2,6 +2,22 @@
 
 All notable changes to GitTree are documented in this file. The format follows [Keep a Changelog](https://keepachangelog.com/) and versions use [Semantic Versioning](https://semver.org/).
 
+## [1.2.0] — 2026-12-18
+
+_GitTree v1.2 first phase: local multi-task management backend. Electron IPC, preload and the renderer UI are intentionally unchanged; task operations are available through `Store` and `AppService` only. `schemaVersion` stays at 2._
+
+### Added
+
+- **Task storage operations in `Store`.** Private task collection with copy-only reads (`getTasksByWorktree`, `getTaskById`, `tasks`), add, update, delete and bulk delete for a worktree; all mutations go through the existing atomic serialized `persist()` mechanism, duplicate task IDs are rejected, and read-only protection mode returns a structured `STATE_READ_ONLY` error without touching `state.json`.
+- **Task management API in `AppService`.** `listTasks`, `createTask`, `updateTask`, `updateTaskStatus`, `deleteTask` and `markTaskOpened`, with `CreateWorktreeTaskInput` / `UpdateWorktreeTaskInput` in the shared types. One worktree can own many tasks; each task belongs to exactly one worktree.
+- **Task validation and timestamps.** Task creation refreshes the repository and requires an existing, non-missing worktree. Title is trimmed and limited to 1–100 characters, description to 2000 characters, status defaults to `todo`, and invalid statuses are rejected. Creation sets `createdAt`/`updatedAt`; title/description/status updates advance `updatedAt`; `markTaskOpened` only updates `lastOpenedAt`; update inputs cannot change task ID, worktree ID, `createdAt` or `lastOpenedAt`.
+
+### Changed
+
+- **Worktree lifecycle cleanup.** Tasks are removed only after `git worktree remove` succeeds; failed Git deletions (for example dirty or locked worktrees) keep their tasks. Prune clears tasks only for stale worktrees that are confirmed removed by a fresh worktree list after `git worktree prune`; scan failures or inaccessible repositories keep all tasks, and locked/prunable records that survive prune keep their tasks.
+- **Repository removal and relocation.** Removing a repository deletes its worktree tasks and the repository record in a single persisted Store mutation; tasks of other repositories are untouched. Relocating a repository preserves all task data. Linked-worktree IDs stay stable, so tasks remain associated after relocation.
+- Backend tests extended for the task backend and lifecycle behaviour (45 tests total), still using real temporary Git repositories.
+
 ## [1.1.0] — 2026-12-18
 
 _GitTree v1.1 first phase: local Worktree task metadata data layer. Task CRUD UI, IPC endpoints and task panels are planned for later phases._

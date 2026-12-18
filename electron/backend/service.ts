@@ -3,10 +3,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {
   MIN_GIT_VERSION,
+  WORKTREE_TASK_STATUSES,
   type AppSettings,
   type BootstrapData,
   type BranchList,
   type CreateBranchInput,
+  type CreateWorktreeTaskInput,
   type CreateWorktreeInput,
   type DeleteBranchInput,
   type DeleteWorktreeInput,
@@ -19,9 +21,12 @@ import {
   type RepositoryInfo,
   type SwitchBranchInput,
   type TrackBranchInput,
+  type UpdateWorktreeTaskInput,
   type WorktreeInfo,
   type WorktreePreview,
   type WorktreeState,
+  type WorktreeTask,
+  type WorktreeTaskStatus,
 } from '../../src/shared/types';
 import { parseBranchRefs } from './branch-parser';
 import { mapWithConcurrency } from './concurrency';
@@ -60,6 +65,51 @@ function requireString(value: unknown, field: string): string {
     throw new AppError('INVALID_INPUT', `参数 ${field} 缺失或格式不正确。`);
   }
   return value.trim();
+}
+
+const TASK_STATUS_SET = new Set<string>(WORKTREE_TASK_STATUSES);
+const TASK_TITLE_MAX = 100;
+const TASK_DESCRIPTION_MAX = 2000;
+
+function requireTaskTitle(value: unknown): string {
+  if (typeof value !== 'string') {
+    throw new AppError('INVALID_TASK_TITLE', '任务标题必须是字符串。');
+  }
+  const title = value.trim();
+  if (title.length < 1 || title.length > TASK_TITLE_MAX) {
+    throw new AppError(
+      'INVALID_TASK_TITLE',
+      `任务标题不能为空，长度必须在 1～${TASK_TITLE_MAX} 个字符之间。`,
+      `去除首尾空白后的长度为 ${title.length}。`,
+    );
+  }
+  return title;
+}
+
+function requireTaskDescription(value: unknown): string {
+  if (typeof value !== 'string') {
+    throw new AppError('INVALID_TASK_DESCRIPTION', '任务描述必须是字符串。');
+  }
+  if (value.length > TASK_DESCRIPTION_MAX) {
+    throw new AppError(
+      'INVALID_TASK_DESCRIPTION',
+      `任务描述不能超过 ${TASK_DESCRIPTION_MAX} 个字符。`,
+      `当前长度为 ${value.length}。`,
+    );
+  }
+  return value;
+}
+
+function requireTaskStatus(value: unknown): WorktreeTaskStatus {
+  if (typeof value !== 'string' || !TASK_STATUS_SET.has(value)) {
+    throw new AppError(
+      'INVALID_TASK_STATUS',
+      '任务状态无效，必须是 todo、in-progress、review 或 completed。',
+      typeof value === 'string' ? `收到的状态：${value}` : `收到的状态类型：${typeof value}`,
+      '请使用任务状态选择器提供的四种状态之一。',
+    );
+  }
+  return value as WorktreeTaskStatus;
 }
 
 /* -------------------------------------------------------------------------- */
@@ -383,9 +433,16 @@ export class AppService {
   async removeRepository(id: string): Promise<boolean> {
     const started = Date.now();
     const repo = this.ensureStoredRepository(id);
-    this.store.repositories = this.store.repositories.filter((item) => item.id !== id);
-    if (this.store.lastRepoId === id) this.store.lastRepoId = null;
-    await this.store.persist();
+    const worktreeIds = await this.collectRepositoryWorktreeIds(repo);
+    if (this.store.readOnly) {
+      // Protected mode already has no writable task set; keep the existing non-persisted removal semantics.
+      this.store.repositories = this.store.repositories.filter((item) => item.id !== id);
+      if (this.store.lastRepoId === id) this.store.lastRepoId = null;
+      await this.store.persist();
+    } else {
+      // Repository removal and cleanup of its associated tasks happen in one persisted mutation.
+      await this.store.removeRepositoryAndTasks(id, worktreeIds);
+    }
     await this.recordLog(
       { action: 'repo.remove', title: '移除仓库', target: repo.path, repoId: id, cwd: repo.path, command: '从应用列表移除（不删除磁盘上的文件）' },
       started,
@@ -578,8 +635,7 @@ export class AppService {
     localRefs: Set<string> | null,
   ): Promise<WorktreeInfo> {
     const normalizedPath = canonicalPath(raw.path);
-    const lowerKey = process.platform === 'win32' ? normalizedPath.toLowerCase() : normalizedPath;
-    const id = createHash('sha1').update(`${repo.id}|${lowerKey}`).digest('hex').slice(0, 16);
+    const id = this.worktreeIdFor(repo.id, normalizedPath);
     const name = path.basename(normalizedPath) || normalizedPath;
     let missing = false;
     try {
@@ -937,6 +993,7 @@ export class AppService {
       if (input.force) args.push('--force', '--force');
       args.push(raw.path);
       meta.command = formatCommand(args);
+      const removedWorktreeId = this.worktreeIdFor(repo.id, raw.path);
       await this.logged(meta, started, async () => {
         loggedAlready = true;
         if (raw.isMain || raw.bare) {
@@ -985,6 +1042,8 @@ export class AppService {
         if (!result.ok) throw mapFailure(result, 'removeWorktree', { target: raw.path });
         return { data: undefined, result };
       });
+      // Git deletion has succeeded: only now remove the tasks that belong to this worktree.
+      await this.clearTasksForWorktrees([removedWorktreeId]);
       return await this.refreshAfterMutation(repo.id);
     } catch (error) {
       const appError = toAppError(error);
@@ -1016,18 +1075,34 @@ export class AppService {
     this.mutationsInFlight.add(repo.id);
     try {
       const rawList = await this.getRawWorktrees(repo.path, 'prune');
-      const stale = rawList.filter((item) => {
-        try {
-          return !fs.statSync(item.path).isDirectory();
-        } catch {
-          return true;
-        }
-      });
+      const stale = rawList
+        .filter((item) => {
+          try {
+            return !fs.statSync(item.path).isDirectory();
+          } catch {
+            return true;
+          }
+        })
+        .map((item) => ({ raw: item, worktreeId: this.worktreeIdFor(repo.id, item.path) }));
       const output = await this.logged(meta, started, async () => {
         const result = await this.runner.run(args, { timeoutMs: 30_000 });
         if (!result.ok) throw mapFailure(result, 'prune');
         return { data: combineOutput(result), result };
       });
+      // Git prune succeeded. Confirm from a fresh worktree list which stale records were actually
+      // removed (locked/prunable records may survive). If that scan fails, skip cleanup entirely.
+      let afterPrune: RawWorktree[] | null = null;
+      try {
+        afterPrune = await this.getRawWorktrees(repo.path, 'prune');
+      } catch {
+        afterPrune = null;
+      }
+      if (afterPrune) {
+        const removedIds = stale
+          .filter((entry) => !afterPrune.some((after) => samePath(after.path, entry.raw.path)))
+          .map((entry) => entry.worktreeId);
+        await this.clearTasksForWorktrees(removedIds);
+      }
       const repository = await this.refreshAfterMutation(repo.id);
       return {
         removed: stale.length,
@@ -1386,6 +1461,167 @@ export class AppService {
     } finally {
       this.mutationsInFlight.delete(repo.id);
     }
+  }
+
+  /* -------------------------------- tasks --------------------------------- */
+
+  async listTasks(worktreeId: string): Promise<WorktreeTask[]> {
+    const id = requireString(worktreeId, 'worktreeId');
+    return this.store.getTasksByWorktree(id);
+  }
+
+  async createTask(input: CreateWorktreeTaskInput): Promise<WorktreeTask> {
+    if (!input || typeof input !== 'object' || Array.isArray(input)) {
+      throw new AppError('INVALID_TASK_INPUT', '创建任务时缺少有效的参数。');
+    }
+    const repoId = requireString(input.repoId, 'repoId');
+    const worktreeId = requireString(input.worktreeId, 'worktreeId');
+    const title = requireTaskTitle(input.title);
+    const description = input.description === undefined ? '' : requireTaskDescription(input.description);
+    const status = input.status === undefined ? 'todo' : requireTaskStatus(input.status);
+
+    // A task may only be attached to a worktree that Git still reports for the repository.
+    const storedRepo = this.ensureStoredRepository(repoId);
+    let repository: RepositoryInfo;
+    try {
+      repository = await this.refreshRepository(storedRepo.id);
+    } catch (error) {
+      throw toAppError(error);
+    }
+    if (repository.missing || repository.error) {
+      throw new AppError(
+        'REPOSITORY_UNAVAILABLE',
+        '仓库当前不可访问，无法验证 Worktree 是否存在，任务未创建。',
+        repository.error,
+        repository.errorSolution ?? '请刷新仓库或重新选择目录后再试。',
+      );
+    }
+    const worktree = repository.worktrees.find((item) => item.id === worktreeId);
+    if (!worktree) {
+      throw new AppError('WORKTREE_NOT_FOUND', '找不到指定的 Worktree，无法创建任务。', worktreeId, '请刷新工作区列表后重试。');
+    }
+    if (worktree.missing) {
+      throw new AppError(
+        'WORKTREE_MISSING',
+        '指定的 Worktree 目录已不存在，无法创建任务。',
+        worktree.path,
+        '请刷新工作区列表，或清理失效记录后再试。',
+      );
+    }
+
+    const now = new Date().toISOString();
+    return this.store.addTask({
+      id: randomUUID(),
+      worktreeId,
+      title,
+      description,
+      status,
+      createdAt: now,
+      updatedAt: now,
+      lastOpenedAt: null,
+    });
+  }
+
+  async updateTask(taskId: string, input: UpdateWorktreeTaskInput): Promise<WorktreeTask> {
+    const id = requireString(taskId, 'taskId');
+    if (!input || typeof input !== 'object' || Array.isArray(input)) {
+      throw new AppError('INVALID_TASK_UPDATE', '任务更新内容格式不正确。');
+    }
+    const allowedKeys = new Set(['title', 'description', 'status']);
+    const notAllowed = Object.keys(input).filter((key) => !allowedKeys.has(key));
+    if (notAllowed.length > 0) {
+      const immutableAttempt = notAllowed.some((key) =>
+        ['id', 'taskId', 'worktreeId', 'createdAt', 'lastOpenedAt'].includes(key),
+      );
+      if (immutableAttempt) {
+        throw new AppError(
+          'TASK_FIELD_NOT_EDITABLE',
+          '禁止通过更新接口修改任务 ID、Worktree ID、创建时间或最后打开时间。',
+          `不允许更新的字段：${notAllowed.join(', ')}。`,
+        );
+      }
+      throw new AppError(
+        'INVALID_TASK_UPDATE',
+        `不支持更新的任务字段：${notAllowed.join(', ')}。`,
+        undefined,
+        '只能更新 title、description 或 status。',
+      );
+    }
+
+    const patch: { title?: string; description?: string; status?: WorktreeTaskStatus; updatedAt: string } = {
+      updatedAt: new Date().toISOString(),
+    };
+    let hasChange = false;
+    if (input.title !== undefined) {
+      patch.title = requireTaskTitle(input.title);
+      hasChange = true;
+    }
+    if (input.description !== undefined) {
+      patch.description = requireTaskDescription(input.description);
+      hasChange = true;
+    }
+    if (input.status !== undefined) {
+      patch.status = requireTaskStatus(input.status);
+      hasChange = true;
+    }
+    if (!hasChange) {
+      throw new AppError('INVALID_TASK_UPDATE', '没有提供可更新的任务字段。', undefined, '请至少提供 title、description 或 status 之一。');
+    }
+    return this.store.updateTask(id, patch);
+  }
+
+  async updateTaskStatus(taskId: string, status: WorktreeTaskStatus): Promise<WorktreeTask> {
+    const id = requireString(taskId, 'taskId');
+    const nextStatus = requireTaskStatus(status);
+    return this.store.updateTask(id, { status: nextStatus, updatedAt: new Date().toISOString() });
+  }
+
+  async deleteTask(taskId: string): Promise<boolean> {
+    const id = requireString(taskId, 'taskId');
+    return this.store.deleteTask(id);
+  }
+
+  /** Mark that a specific task's detail view was opened; title/description/status timestamps stay untouched. */
+  async markTaskOpened(taskId: string): Promise<WorktreeTask> {
+    const id = requireString(taskId, 'taskId');
+    return this.store.updateTask(id, { lastOpenedAt: new Date().toISOString() });
+  }
+
+  /* --------------------------- task lifecycle helpers --------------------- */
+
+  /** Stable WorktreeInfo.id derivation; must stay identical for task association. */
+  private worktreeIdFor(repoId: string, worktreePath: string): string {
+    const normalizedPath = canonicalPath(worktreePath);
+    const lowerKey = process.platform === 'win32' ? normalizedPath.toLowerCase() : normalizedPath;
+    return createHash('sha1').update(`${repoId}|${lowerKey}`).digest('hex').slice(0, 16);
+  }
+
+  /**
+   * Remove tasks only after the caller has completed a Git deletion/prune. In read-only
+   * protection mode the Store has no writable task data, so cleanup is skipped rather than
+   * turning an already successful Git operation into an error.
+   */
+  private async clearTasksForWorktrees(worktreeIds: readonly string[]): Promise<number> {
+    const uniqueIds = [...new Set(worktreeIds)];
+    if (uniqueIds.length === 0 || this.store.readOnly) return 0;
+    return this.store.deleteTasksByWorktrees(uniqueIds);
+  }
+
+  /**
+   * Collect the worktree IDs of a stored repository for task cleanup on repository removal.
+   * If the repository cannot be scanned (missing/unreadable), only the main worktree ID can
+   * be derived from the stored path; linked worktree IDs are never guessed.
+   */
+  private async collectRepositoryWorktreeIds(repo: StoredRepository): Promise<string[]> {
+    const ids = new Set<string>();
+    ids.add(this.worktreeIdFor(repo.id, repo.path));
+    try {
+      const rawList = await this.getRawWorktrees(repo.path, 'generic');
+      for (const raw of rawList) ids.add(this.worktreeIdFor(repo.id, raw.path));
+    } catch {
+      // Repository is unavailable: keep the main-worktree ID only; never delete tasks by guesswork.
+    }
+    return [...ids];
   }
 
   /* -------------------------------- logs ---------------------------------- */
