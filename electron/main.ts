@@ -177,6 +177,8 @@ function registerIpc(): void {
   handle('github:repo-remove', (fullName: string) => githubService.removeRepository(fullName));
   handle('github:repo-detail', (fullName: string) => githubService.getRepositoryDetail(fullName));
   handle('github:repo-refresh', (fullName: string) => githubService.refreshRepository(fullName));
+  handle('github:graph', (fullName: string) => githubService.getRepositoryGraph(fullName));
+  handle('github:history', (fullName: string, months: number) => githubService.loadRepositoryHistory(fullName, months));
 
   // ------------------------------- logs --------------------------------
   handle('logs:list', () => service.listLogs());

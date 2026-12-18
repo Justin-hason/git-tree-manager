@@ -2,15 +2,16 @@
 
 All notable changes to GitTree are documented in this file. The format follows [Keep a Changelog](https://keepachangelog.com/) and versions use [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [1.5.0] — 2026-12-18
 
 ### Added
 
 - **GitHub project workspace (phase 2, in development).** A new GitHub page with PAT connection, encrypted local credential storage via Electron `safeStorage`, authenticated account display, accessible repository browsing/search, manual `owner/repo` addition, repository list/removal, repository overview, cached releases, tags, branches, commits (last 60 days) and pull requests, manual refresh, five-minute foreground background refresh, incremental ETag/`since` requests, and offline cache fallback.
 - **GitHub backend.** Main-process-only GitHub API client (pagination, timeout, retry, rate-limit/auth/not-found errors), atomic `github-cache.json` cache, RendererAPI/preload IPC methods and Zod validation. Tokens are not written to state JSON, cache, logs or renderer responses.
 - **GitHub tests.** Client pagination/auth/error mapping, secure vault storage, service cache/offline behavior, incremental refresh and GitHub IPC validation.
+- **Version evolution graph (phase 3 core).** A backend graph builder turns cached Release, Tag, Branch, PR, Merge and Commit data into a three-level graph with parent topology, Release → Tag → Commit links, Branch head links, PR → Merge links, a default two-month window, missing-parent accounting and progressive history expansion. The GitHub page now renders an SVG timeline with branch lanes, smooth edges, zoom, drag/scroll pan, branch filtering, return-to-latest, loading older history and a node detail drawer with basic info, summaries and navigable related nodes.
 
-_Phase 3 (version evolution graph), local/remote fusion, sync management and the full visual redesign remain in progress._
+_Local/remote commit fusion, sync management and the full visual redesign remain in progress (phases 4–6)._
 
 ## [1.4.1] — 2026-12-18
 

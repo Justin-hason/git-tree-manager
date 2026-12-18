@@ -53,6 +53,8 @@ const api: RendererApi = {
     removeRepository: (fullName) => invoke('github:repo-remove', fullName),
     repository: (fullName) => invoke('github:repo-detail', fullName),
     refreshRepository: (fullName) => invoke('github:repo-refresh', fullName),
+    graph: (fullName) => invoke('github:graph', fullName),
+    loadHistory: (fullName, months) => invoke('github:history', fullName, months),
   },
   logs: {
     list: () => invoke('logs:list'),

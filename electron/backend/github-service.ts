@@ -9,12 +9,14 @@ import type {
   GitHubCommit,
   GitHubPullRequest,
   GitHubRelease,
+  GitHubRepositoryGraph,
   GitHubRepoSummary,
   GitHubRepositoryDetail,
   GitHubTag,
 } from '../../src/shared/types';
 import { AppError, toAppError } from './errors';
 import { GitHubClient, type GitHubFetch } from './github-client';
+import { buildGitHubGraph } from './github-graph';
 import type { GitHubTokenVault } from './github-vault';
 
 interface CachedGitHubRepository {
@@ -23,6 +25,7 @@ interface CachedGitHubRepository {
   lastSyncAt: string | null;
   lastAttemptAt: string | null;
   lastError: string | null;
+  historyMonths: number;
   etags: Record<string, string>;
   releases: GitHubRelease[];
   tags: GitHubTag[];
@@ -124,6 +127,9 @@ export class GitHubService {
           repositories: parsed.repositories ?? {},
           accessibleRepos: Array.isArray(parsed.accessibleRepos) ? parsed.accessibleRepos : [],
         };
+        for (const entry of Object.values(this.cache.repositories)) {
+          entry.historyMonths = Number.isFinite(entry.historyMonths) ? Math.min(60, Math.max(1, entry.historyMonths)) : 2;
+        }
         return;
       }
       await this.preserveCorruptCache();
@@ -291,6 +297,7 @@ export class GitHubService {
         lastSyncAt: null,
         lastAttemptAt: null,
         lastError: null,
+        historyMonths: 2,
         etags: {},
         releases: [],
         tags: [],
@@ -433,5 +440,36 @@ export class GitHubService {
       warning = warnings.join('；');
     }
     return detailFromCache(entry, { fromCache: warnings.length > 0, ...(warning ? { warning } : {}) });
+  }
+
+  async getRepositoryGraph(fullName: string): Promise<GitHubRepositoryGraph> {
+    await this.ensureCache();
+    const found = this.findEntry(normalizeFullName(fullName));
+    if (!found) {
+      throw new AppError('GITHUB_REPO_NOT_ADDED', '该仓库尚未添加到 GitHub 项目列表。', fullName, '请先添加该仓库。');
+    }
+    const detail = detailFromCache(found.entry, { fromCache: true });
+    return buildGitHubGraph(detail, found.entry.historyMonths ?? 2, this.now().toISOString());
+  }
+
+  async loadRepositoryHistory(fullName: string, months: number): Promise<GitHubRepositoryGraph> {
+    await this.ensureCache();
+    const found = this.findEntry(normalizeFullName(fullName));
+    if (!found) {
+      throw new AppError('GITHUB_REPO_NOT_ADDED', '该仓库尚未添加到 GitHub 项目列表。', fullName, '请先添加该仓库。');
+    }
+    const normalizedMonths = Math.min(60, Math.max(1, Math.round(months)));
+    const client = await this.getClient();
+    const since = new Date(this.now().getTime() - normalizedMonths * 30 * 24 * 60 * 60 * 1000).toISOString();
+    const result = await client.listCommits(found.entry.info.fullName, { since });
+    const merged = new Map(found.entry.commits.map((commit) => [commit.sha, commit]));
+    for (const commit of result.items) merged.set(commit.sha, commit);
+    found.entry.commits = [...merged.values()].sort((a, b) =>
+      (b.committedAt ?? b.authoredAt ?? '').localeCompare(a.committedAt ?? a.authoredAt ?? ''),
+    );
+    found.entry.historyMonths = normalizedMonths;
+    found.entry.lastAttemptAt = this.now().toISOString();
+    await this.saveCache();
+    return buildGitHubGraph(detailFromCache(found.entry, { fromCache: true }), normalizedMonths, this.now().toISOString());
   }
 }

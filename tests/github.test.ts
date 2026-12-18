@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { AppError } from '../electron/backend/errors';
 import { GitHubClient, type GitHubFetch } from '../electron/backend/github-client';
 import { GitHubService } from '../electron/backend/github-service';
+import { buildGitHubGraph } from '../electron/backend/github-graph';
 import { parseIpcArgs } from '../electron/backend/ipc-schemas';
 import {
   createSafeStorageVault,
@@ -234,6 +235,11 @@ test('GitHubService validates PAT, caches repositories and preserves data when o
     assert.equal(detail.commits.length, 1);
     assert.ok(detail.lastSyncAt);
     assert.deepEqual((await service.addedRepositories()).map((repo) => repo.info.fullName), ['octo/demo']);
+    const graph = await service.getRepositoryGraph('octo/demo');
+    assert.ok(graph.nodes.some((node) => node.id === 'commit:sha-1'));
+    assert.ok(graph.nodes.some((node) => node.id === 'release:10'));
+    const history = await service.loadRepositoryHistory('octo/demo', 6);
+    assert.equal(history.historyMonths, 6);
 
     const offline = new GitHubService({ dataDir: dir, vault, fetchImpl: async () => { throw new Error('offline'); } });
     const cached = await offline.getRepositoryDetail('octo/demo');
@@ -275,9 +281,95 @@ test('GitHubService refreshes incrementally with conditional headers and cached 
   }
 });
 
+test('version graph builder merges topology, tags/releases, branches, PRs and time range', () => {
+  const commit = (sha: string, date: string, parents: string[], message = sha) => ({
+    sha,
+    message,
+    authorLogin: 'octo',
+    authorName: 'Octo',
+    authoredAt: date,
+    committedAt: date,
+    htmlUrl: `https://github.com/octo/demo/commit/${sha}`,
+    parents,
+  });
+  const graphDetail = {
+    info: {
+      id: 1,
+      fullName: 'octo/demo',
+      owner: 'octo',
+      name: 'demo',
+      description: 'Demo',
+      defaultBranch: 'main',
+      stars: 1,
+      forks: 0,
+      pushedAt: '2026-12-18T10:00:00Z',
+      updatedAt: '2026-12-18T10:00:00Z',
+      language: 'TypeScript',
+      htmlUrl: 'https://github.com/octo/demo',
+      private: false,
+    },
+    addedAt: '2026-12-18T10:00:00Z',
+    lastSyncAt: '2026-12-18T10:00:00Z',
+    fromCache: true,
+    releases: [
+      { id: 1, tagName: 'v1.0.0', name: 'v1.0.0', body: 'first', draft: false, prerelease: false, createdAt: '2026-12-01T00:00:00Z', publishedAt: '2026-12-01T00:00:00Z', targetCommitish: 'main', htmlUrl: '', authorLogin: 'octo' },
+      { id: 2, tagName: 'v2.0.0', name: 'v2.0.0', body: 'second', draft: false, prerelease: false, createdAt: '2026-12-15T00:00:00Z', publishedAt: '2026-12-15T00:00:00Z', targetCommitish: 'main', htmlUrl: '', authorLogin: 'octo' },
+      { id: 3, tagName: 'v0.1.0', name: 'v0.1.0', body: 'old', draft: false, prerelease: false, createdAt: '2026-08-15T00:00:00Z', publishedAt: '2026-08-15T00:00:00Z', targetCommitish: 'main', htmlUrl: '', authorLogin: 'octo' },
+    ],
+    tags: [
+      { name: 'v1.0.0', commitSha: 'c1' },
+      { name: 'v2.0.0', commitSha: 'c3' },
+      { name: 'v0.1.0', commitSha: 'c4' },
+    ],
+    branches: [
+      { name: 'main', commitSha: 'c3', protected: true },
+      { name: 'feature/graph', commitSha: 'c2', protected: false },
+      { name: 'old', commitSha: 'c4', protected: false },
+    ],
+    commits: [
+      commit('c4', '2026-08-15T00:00:00Z', []),
+      commit('c1', '2026-12-01T00:00:00Z', ['missing-parent']),
+      commit('c2', '2026-12-10T00:00:00Z', ['c1']),
+      commit('c3', '2026-12-15T00:00:00Z', ['c1', 'c2']),
+    ],
+    pullRequests: [
+      { number: 7, title: 'Graph', state: 'closed', merged: true, draft: false, authorLogin: 'octo', createdAt: '2026-12-09T00:00:00Z', updatedAt: '2026-12-15T00:00:00Z', mergedAt: '2026-12-15T00:00:00Z', headRef: 'feature/graph', baseRef: 'main', mergeCommitSha: 'c3', htmlUrl: '' },
+      { number: 1, title: 'Old PR', state: 'closed', merged: true, draft: false, authorLogin: 'octo', createdAt: '2026-08-10T00:00:00Z', updatedAt: '2026-08-15T00:00:00Z', mergedAt: '2026-08-15T00:00:00Z', headRef: 'old', baseRef: 'main', mergeCommitSha: 'c4', htmlUrl: '' },
+    ],
+  };
+  const graph = buildGitHubGraph(graphDetail as never, 2, '2026-12-18T12:00:00Z');
+  const node = (id: string) => graph.nodes.find((item) => item.id === id);
+  assert.equal(node('commit:c3')?.type, 'merge');
+  assert.equal(node('commit:c4'), undefined);
+  assert.ok(node('release:1'));
+  assert.ok(node('release:2'));
+  assert.equal(node('release:3'), undefined);
+  assert.ok(node('tag:v1.0.0'));
+  assert.ok(node('branch:main'));
+  assert.ok(node('branch:feature/graph'));
+  assert.equal(node('branch:old'), undefined);
+  assert.ok(node('pr:7'));
+  assert.equal(node('pr:1'), undefined);
+  assert.ok(graph.edges.some((edge) => edge.type === 'parent' && edge.from === 'commit:c1' && edge.to === 'commit:c2'));
+  assert.ok(graph.edges.some((edge) => edge.id === 'release:1->tag:v1.0.0'));
+  assert.ok(graph.edges.some((edge) => edge.id === 'tag:v1.0.0->commit:c1'));
+  assert.ok(graph.edges.some((edge) => edge.id === 'pr:7->commit:c3'));
+  assert.ok(graph.edges.some((edge) => edge.id === 'branch:main->commit:c3'));
+  assert.equal(graph.missingParents, 1);
+  assert.ok(graph.nodes.every((item) => item.source === 'remote'));
+
+  const wider = buildGitHubGraph(graphDetail as never, 6, '2026-12-18T12:00:00Z');
+  assert.ok(wider.nodes.some((item) => item.id === 'commit:c4'));
+  assert.ok(wider.nodes.some((item) => item.id === 'branch:old'));
+  assert.ok(wider.nodes.some((item) => item.id === 'pr:1'));
+  assert.equal(wider.historyMonths, 6);
+});
+
 test('GitHub IPC schemas accept owner/repo and reject malformed repository names or tokens', () => {
   assert.deepEqual(parseIpcArgs('github:repo-add', ['octo/demo']), ['octo/demo']);
   assert.deepEqual(parseIpcArgs('github:connect', ['ghp_test_token']), ['ghp_test_token']);
+  assert.deepEqual(parseIpcArgs('github:graph', ['octo/demo']), ['octo/demo']);
+  assert.deepEqual(parseIpcArgs('github:history', ['octo/demo', 6]), ['octo/demo', 6]);
   for (const args of [[], ['demo'], ['octo/demo/extra'], ['octo/demo', 'extra'], [null]]) {
     assert.throws(
       () => parseIpcArgs('github:repo-add', args),
@@ -287,6 +379,12 @@ test('GitHub IPC schemas accept owner/repo and reject malformed repository names
   for (const args of [[], ['token with space'], [123], ['x'.repeat(1025)]]) {
     assert.throws(
       () => parseIpcArgs('github:connect', args),
+      (error: unknown) => error instanceof AppError && error.code === 'INVALID_IPC_ARGS',
+    );
+  }
+  for (const args of [[], ['octo/demo'], ['octo/demo', 0], ['octo/demo', 61], ['octo/demo', 1.5]]) {
+    assert.throws(
+      () => parseIpcArgs('github:history', args),
       (error: unknown) => error instanceof AppError && error.code === 'INVALID_IPC_ARGS',
     );
   }

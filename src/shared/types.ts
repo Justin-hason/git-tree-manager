@@ -279,6 +279,38 @@ export interface GitHubRepositoryDetail {
   pullRequests: GitHubPullRequest[];
 }
 
+export type GitHubGraphNodeType = 'release' | 'tag' | 'branch' | 'pr' | 'merge' | 'commit';
+export type GitHubCommitSource = 'remote' | 'local' | 'both';
+
+export interface GitHubGraphNode {
+  id: string;
+  type: GitHubGraphNodeType;
+  level: 1 | 2 | 3;
+  label: string;
+  sublabel: string | null;
+  date: string | null;
+  sha: string | null;
+  ref: string | number | null;
+  source: GitHubCommitSource;
+}
+
+export interface GitHubGraphEdge {
+  id: string;
+  from: string;
+  to: string;
+  type: 'parent' | 'release-tag' | 'tag-commit' | 'branch-head' | 'pr-merge';
+}
+
+export interface GitHubRepositoryGraph {
+  repoFullName: string;
+  defaultBranch: string;
+  historyMonths: number;
+  generatedAt: string;
+  nodes: GitHubGraphNode[];
+  edges: GitHubGraphEdge[];
+  missingParents: number;
+}
+
 export interface RepositoryInfo {
   id: string;
   name: string;
@@ -503,6 +535,8 @@ export interface RendererApi {
     removeRepository(fullName: string): Promise<ApiResult<boolean>>;
     repository(fullName: string): Promise<ApiResult<GitHubRepositoryDetail>>;
     refreshRepository(fullName: string): Promise<ApiResult<GitHubRepositoryDetail>>;
+    graph(fullName: string): Promise<ApiResult<GitHubRepositoryGraph>>;
+    loadHistory(fullName: string, months: number): Promise<ApiResult<GitHubRepositoryGraph>>;
   };
   logs: {
     list(): Promise<ApiResult<OperationLog[]>>;

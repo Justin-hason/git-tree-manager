@@ -2,9 +2,9 @@
 
 GitTree 是一款本地优先的 Windows 桌面应用，把 Git Worktree 的常用操作变成清晰、可预测的可视化步骤。每个分支可以拥有独立的工作目录，同时开发、互不打扰；所有版本控制操作仍然由本机 Git 完成，GitTree 只负责参数组织、状态展示、交互体验与安全检查。
 
-当前版本：**v1.4.1**（变更见 [CHANGELOG.md](CHANGELOG.md)）。v1.4.1 在 v1.4.0 的任务数据完整性基础上新增单文件便携 EXE 发行包；v1.4.0 将任务关联升级为基于持久化 Worktree 绑定表的自动迁移，新增全局“未关联任务”处理面板与持久化任务清理队列，并完成 `state.json` schema v2 → v3 迁移。
+当前版本：**v1.5.0**（变更见 [CHANGELOG.md](CHANGELOG.md)）。v1.5.0 新增 GitHub 项目管理（PAT 安全存储、仓库接入、本地缓存、增量更新）与版本演进图核心；v1.4.1 在 v1.4.0 的任务数据完整性基础上新增单文件便携 EXE 发行包。
 
-> `main` 分支正在开发 GitHub 项目管理：阶段 2 已实现 PAT 安全存储、仓库接入、缓存/增量更新与 GitHub 项目页面；版本演进图、本地/远程融合和手动同步将在后续阶段接入。
+> GitHub 项目管理的本地/远程提交融合、手动同步与完整视觉打磨仍在后续阶段推进；当前版本已经可以安全接入真实 GitHub 仓库并查看版本演进图。
 
 ![工作区总览](screenshots/03-worktrees-light.png)
 
@@ -61,7 +61,7 @@ GitTree-win32-x64/
 在 PowerShell 中进入下载目录后执行：
 
 ```powershell
-$zip = "GitTree-1.4.1-win32-x64.zip"
+$zip = "GitTree-1.5.0-win32-x64.zip"
 $actual = (Get-FileHash -Path $zip -Algorithm SHA256).Hash.ToLowerInvariant()
 $expected = ((Get-Content "$zip.sha256" -Raw).Trim() -split '\s+')[0].ToLowerInvariant()
 "下载文件: $actual"
@@ -69,7 +69,7 @@ $expected = ((Get-Content "$zip.sha256" -Raw).Trim() -split '\s+')[0].ToLowerInv
 if ($actual -eq $expected) { "SHA256 校验通过" } else { "SHA256 不匹配，请重新下载" }
 ```
 
-便携 EXE 同样提供独立 `.sha256` 文件，把 `$zip` 换成 `GitTree-1.4.1-win32-x64-portable.exe` 后按相同方式校验。
+便携 EXE 同样提供独立 `.sha256` 文件，把 `$zip` 换成 `GitTree-1.5.0-win32-x64-portable.exe` 后按相同方式校验。
 
 ### 常见问题
 
@@ -231,6 +231,15 @@ npm run dev
 - **全局任务维护面板**：顶部工具栏“任务维护”入口展示未关联任务与待清理队列；未关联任务可选择目标仓库/Worktree 重新关联或删除；队列支持“立即重试”。
 - **持久化清理队列**：Git 删除/Prune 成功后若任务清理写盘失败，操作返回成功并给出非阻塞警告，同时把待清理项持久化入队；应用启动、仓库刷新成功与手动按钮都会幂等重试。清理队列保存尝试次数与最近错误。
 
+## GitHub 项目与版本演进图（v1.5.0）
+
+- **本地优先接入**：Personal Access Token 由主进程校验后使用 Electron `safeStorage` 加密保存；GitHub 请求直接由本机主进程访问官方 API，不经过开发方服务器；Token 不进入渲染层、日志或普通 JSON 文件。
+- **仓库与缓存**：可浏览/搜索可访问仓库、手动添加 `owner/repo`、查看仓库概要；Release、Tag、Branch、近 60 天 Commit 和 Pull Request 缓存在本机，支持增量更新与离线回退。
+- **版本演进图**：横向时间轴按真实提交父子关系组织，默认最近 2 个月；Release/Tag、Branch/PR/Merge、Commit 分层展示；支持分支筛选、缩放、拖动、回到最新，以及按 3/6/12/24 个月渐进加载更早历史。
+- **节点详情**：点击节点在右侧抽屉查看基础信息、版本说明/提交说明与关联节点，可沿 Release ↔ Tag ↔ Commit、Branch → Commit、PR → Merge 继续跳转。
+- **存储**：GitHub 缓存位于 `data/github-cache.json`；凭据位于系统安全存储加密的 `data/github-token.bin`；现有 `state.json` schema 不变。
+- **后续阶段**：本地仓库/Worktree 融合、远程/本地/共有提交来源、差异分析与手动 Pull/Push/Merge 安全确认，以及完整 UI/UX 重设计仍在推进中。
+
 ## 安全与可靠性设计
 
 GitTree 的目标是“让 Worktree 操作可视化，但不重新实现 Git 本身”。在原有保护之上，应用提供以下主进程边界、数据可靠性与任务数据措施：
@@ -319,7 +328,7 @@ scripts/
 
 ```powershell
 npm run typecheck      # TypeScript 严格检查
-npm test               # 64 项后端/任务/GitHub/安全/迁移测试
+npm test               # 65 项后端/任务/GitHub/安全/迁移测试
 npm run build          # 构建渲染层与主进程（生产 HTML 会注入 CSP）
 npm run test:e2e       # 重新构建并用 Playwright 驱动真实 Electron + 截图
 npm run package        # 生成 release/GitTree-win32-x64 便携版
@@ -330,7 +339,7 @@ npm run test:portable  # 冒烟测试单文件便携 EXE（校验数据落在 ex
 
 当前验证结果：
 
-- 后端、任务与 GitHub 测试：**64 项全部通过**
+- 后端、任务与 GitHub 测试：**65 项全部通过**
   - 环境检测、Git 2.36.0 最低版本判断及 `GIT_VERSION` 阻止逻辑
   - 仓库导入、重定位、移除不删除文件
   - 预览冲突、三类 Worktree 创建、状态解析、分支列表/合并/占用/跟踪、查询取消、分支切换
@@ -346,8 +355,8 @@ npm run test:portable  # 冒烟测试单文件便携 EXE（校验数据落在 ex
   - v3 数据完整性：v2 → v3 迁移与备份、Worktree 绑定自动迁移（真实 Git 路径移动与 `worktree repair`）、全局未关联任务查询/人工重新关联/删除、任务清理队列持久化、Git 失败路径警告、手动/刷新/启动重试
   - 设置持久化与恢复默认
 - 端到端测试：覆盖首次欢迎页、工作区列表与统计、右键菜单、详情面板、任务面板新增/展开/状态切换/编辑/删除、复制到剪贴板、深浅主题、列表/卡片视图、紧凑窗口（≈1120×760）无横向溢出、创建 Worktree 及目录冲突、未提交修改删除拦截与强制删除二次确认、失效记录清理、安全工作区分支切换、Notes API 空附属状态、分支创建/重命名/删除/未合并保护、远程分支、日志、设置自动保存、重启后恢复与恢复默认；所有截图位于 `screenshots/`。
-- 打包与冒烟：本地及 CI 均使用同一份打包脚本；`GitTree-1.4.1-win32-x64.zip`、SHA256 与 GitHub Release 由 Release 工作流自动生成并上传。
-- 便携 EXE：`GitTree-1.4.1-win32-x64-portable.exe` 与同名 `.sha256` 同样由 Release 工作流生成、校验并上传；本地已通过单文件启动与数据落盘冒烟测试。
+- 打包与冒烟：本地及 CI 均使用同一份打包脚本；`GitTree-1.5.0-win32-x64.zip`、SHA256 与 GitHub Release 由 Release 工作流自动生成并上传。
+- 便携 EXE：`GitTree-1.5.0-win32-x64-portable.exe` 与同名 `.sha256` 同样由 Release 工作流生成、校验并上传；本地已通过单文件启动与数据落盘冒烟测试。
 
 ### 单文件便携 EXE
 
@@ -357,14 +366,14 @@ npm run test:portable  # 冒烟测试单文件便携 EXE（校验数据落在 ex
 ## CI 与发布流程
 
 - **CI（`.github/workflows/ci.yml`）**：每次推送到 `main` 或创建 Pull Request 时，在 `windows-latest` 上执行 `npm ci → npm run typecheck → npm test → npm run build → npm run test:e2e → npm run package → npm run test:packaged → npm run package:exe → npm run test:portable`，并上传 E2E 截图作为构建产物。CI 使用 Node.js 22（npm 10），以便 Electron 与 esbuild 的安装脚本在全新 Runner 上正常执行。
-- **Release（`.github/workflows/release.yml`）**：推送形如 `v1.4.1` 的标签时触发：
+- **Release（`.github/workflows/release.yml`）**：推送形如 `v1.5.0` 的标签时触发：
   1. 校验标签版本与 `package.json` 的 `version` 一致；
   2. 执行类型检查、后端测试、构建与 Electron E2E；
   3. 打出 Windows x64 目录便携版与单文件便携 EXE，并分别运行冒烟测试；
   4. 压缩为 `GitTree-<version>-win32-x64.zip` 并生成单文件 `GitTree-<version>-win32-x64-portable.exe`，分别为两者生成 `.sha256`；
   5. 构建 Job 只读上传 zip/EXE 与校验工件；独立的发布 Job 仅持有 `contents: write`，下载工件后用内置 `GITHUB_TOKEN` 创建 GitHub Release。
 
-发布新版本时只需：更新 `package.json` 版本号和 `CHANGELOG.md` → 提交 → 推送标签（例如 `git tag v1.4.1 && git push origin v1.4.1`）。不需要手动上传构建产物。工作流不会在普通 `main` 提交上创建 Release。
+发布新版本时只需：更新 `package.json` 版本号和 `CHANGELOG.md` → 提交 → 推送标签（例如 `git tag v1.5.0 && git push origin v1.5.0`）。不需要手动上传构建产物。工作流不会在普通 `main` 提交上创建 Release。
 
 > 维护提示：推送或修改 `.github/workflows` 下的文件需要 GitHub 凭据具备 `workflow` scope。如果 `git push` 提示缺少该权限，请先执行 `gh auth refresh -h github.com -s workflow`（或使用具有 `workflow` 权限的凭据），再推送工作流文件。
 

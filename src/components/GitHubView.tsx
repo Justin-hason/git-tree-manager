@@ -19,11 +19,13 @@ import type {
   GitHubAccountStatus,
   GitHubAddedRepository,
   GitHubRepositoryDetail,
+  GitHubRepositoryGraph,
   GitHubRepoSummary,
 } from '../shared/types';
 import { call, toErrorInfo } from '../lib/api';
 import { relativeTime } from '../lib/format';
 import { AlertBox, ConfirmDialog, Modal } from './Modal';
+import { GitHubGraphView } from './GitHubGraphView';
 
 function repoStats(repo: GitHubRepoSummary) {
   return (
@@ -81,6 +83,9 @@ export function GitHubView() {
   const [selected, setSelected] = useState<string | null>(null);
   const [detail, setDetail] = useState<GitHubRepositoryDetail | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
+  const [graph, setGraph] = useState<GitHubRepositoryGraph | null>(null);
+  const [graphLoading, setGraphLoading] = useState(false);
+  const [historyBusy, setHistoryBusy] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<AppErrorInfo | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -97,12 +102,22 @@ export function GitHubView() {
   const openRepository = async (fullName: string) => {
     setSelected(fullName);
     setDetailLoading(true);
+    setGraphLoading(true);
+    setGraph(null);
     setError(null);
     try {
       setDetail(await call(window.gtm.github.repository(fullName)));
+      try {
+        setGraph(await call(window.gtm.github.graph(fullName)));
+      } catch (graphError) {
+        setError(toErrorInfo(graphError));
+      } finally {
+        setGraphLoading(false);
+      }
     } catch (openError) {
       setError(toErrorInfo(openError));
       setDetail(null);
+      setGraphLoading(false);
     } finally {
       setDetailLoading(false);
     }
@@ -121,6 +136,7 @@ export function GitHubView() {
       else {
         setSelected(null);
         setDetail(null);
+        setGraph(null);
       }
     } catch (loadError) {
       setError(toErrorInfo(loadError));
@@ -183,6 +199,7 @@ export function GitHubView() {
       setAdded([]);
       setSelected(null);
       setDetail(null);
+      setGraph(null);
       setAccessible(null);
       setNotice('已断开 GitHub 连接；本机缓存仍可离线浏览。');
     } catch (disconnectError) {
@@ -200,7 +217,14 @@ export function GitHubView() {
     }
     try {
       const next = await call(window.gtm.github.refreshRepository(fullName));
-      if (selected === fullName) setDetail(next);
+      if (selected === fullName) {
+        setDetail(next);
+        try {
+          setGraph(await call(window.gtm.github.graph(fullName)));
+        } catch (graphError) {
+          if (!silent) setError(toErrorInfo(graphError));
+        }
+      }
       if (next.warning && !silent) setNotice(next.warning);
       const list = await call(window.gtm.github.addedRepositories());
       setAdded(list);
@@ -208,6 +232,19 @@ export function GitHubView() {
       if (!silent) setError(toErrorInfo(refreshError));
     } finally {
       if (!silent) setRefreshing(false);
+    }
+  };
+
+  const loadHistory = async (months: number) => {
+    if (!detail || historyBusy) return;
+    setHistoryBusy(true);
+    setError(null);
+    try {
+      setGraph(await call(window.gtm.github.loadHistory(detail.info.fullName, months)));
+    } catch (historyError) {
+      setError(toErrorInfo(historyError));
+    } finally {
+      setHistoryBusy(false);
     }
   };
 
@@ -458,6 +495,14 @@ export function GitHubView() {
                 </AlertBox>
               ) : null}
 
+              <GitHubGraphView
+                detail={detail}
+                graph={graph}
+                loading={graphLoading}
+                historyBusy={historyBusy}
+                onLoadHistory={loadHistory}
+              />
+
               <div className="gh-summary-grid">
                 <div className="gh-summary-card">
                   <span className="eyebrow">RELEASES</span>
@@ -525,7 +570,7 @@ export function GitHubView() {
                   {detail.lastSyncAt ? `最近同步 ${relativeTime(detail.lastSyncAt)}` : '尚未完成完整同步'}
                   {detail.fromCache ? ' · 当前展示包含本地缓存数据' : ' · 通过 GitHub API 更新'}
                 </p>
-                <p>版本演进图、节点详情与本地提交融合将在后续阶段接入此工作区。</p>
+                <p>版本演进图由本地缓存实时构建；本地提交融合与同步管理将在后续阶段接入。</p>
               </section>
             </>
           )}

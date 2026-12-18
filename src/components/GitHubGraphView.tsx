@@ -1,0 +1,433 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Minus, Plus, RotateCcw, X } from 'lucide-react';
+import type {
+  GitHubGraphNode,
+  GitHubRepositoryDetail,
+  GitHubRepositoryGraph,
+} from '../shared/types';
+import { relativeTime } from '../lib/format';
+import { AlertBox } from './Modal';
+
+const LEFT = 48;
+const TOP = 64;
+const LANE_HEIGHT = 48;
+const WIDTH_STEP = 48;
+const BRANCH_COLORS = ['#e45b88', '#2fae8f', '#7c6ce0', '#d7903c', '#3f86d6', '#bf5fa6', '#4fa1a1', '#a579d6'];
+
+function shortHash(sha: string): string {
+  return sha.length > 7 ? sha.slice(0, 7) : sha;
+}
+
+function edgePath(from: { x: number; y: number }, to: { x: number; y: number }): string {
+  const delta = Math.max(18, Math.abs(to.x - from.x) * 0.38);
+  const direction = to.x >= from.x ? 1 : -1;
+  return `M ${from.x} ${from.y} C ${from.x + delta * direction} ${from.y}, ${to.x - delta * direction} ${to.y}, ${to.x} ${to.y}`;
+}
+
+function typeLabel(type: GitHubGraphNode['type']): string {
+  switch (type) {
+    case 'release':
+      return 'Release';
+    case 'tag':
+      return 'Tag';
+    case 'branch':
+      return 'Branch';
+    case 'pr':
+      return 'Pull Request';
+    case 'merge':
+      return 'Merge';
+    default:
+      return 'Commit';
+  }
+}
+
+function InfoRow({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <div className="gh-info-row">
+      <dt>{label}</dt>
+      <dd>{children}</dd>
+    </div>
+  );
+}
+
+export function GitHubGraphView({
+  detail,
+  graph,
+  loading,
+  historyBusy,
+  onLoadHistory,
+}: {
+  detail: GitHubRepositoryDetail;
+  graph: GitHubRepositoryGraph | null;
+  loading: boolean;
+  historyBusy: boolean;
+  onLoadHistory: (months: number) => Promise<void>;
+}) {
+  const [zoom, setZoom] = useState(1);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [visibleBranches, setVisibleBranches] = useState<Set<string>>(new Set());
+  const scrollerRef = useRef<HTMLDivElement>(null);
+  const dragRef = useRef<{ x: number; y: number; left: number; top: number } | null>(null);
+
+  const branches = useMemo(
+    () => (graph?.nodes ?? []).filter((node) => node.type === 'branch').map((node) => String(node.ref)),
+    [graph],
+  );
+  useEffect(() => {
+    setVisibleBranches(new Set(branches));
+  }, [graph, branches]);
+
+  const layout = useMemo(() => {
+    if (!graph) return null;
+    const commitNodes = graph.nodes
+      .filter((node) => node.type === 'commit' || node.type === 'merge')
+      .sort((a, b) => (a.date ?? '').localeCompare(b.date ?? ''));
+    const commitBySha = new Map(detail.commits.map((commit) => [commit.sha, commit]));
+    const includedShas = new Set(commitNodes.map((node) => node.sha).filter((sha): sha is string => Boolean(sha)));
+    const laneBySha = new Map<string, number>();
+    const branchLanes = new Map<string, number>();
+    let nextLane = 0;
+    const orderedBranches = [...detail.branches].sort((a, b) => {
+      const aDefault = a.name === detail.info.defaultBranch;
+      const bDefault = b.name === detail.info.defaultBranch;
+      if (aDefault !== bDefault) return aDefault ? -1 : 1;
+      return (commitBySha.get(b.commitSha)?.committedAt ?? '').localeCompare(commitBySha.get(a.commitSha)?.committedAt ?? '');
+    });
+    for (const branch of orderedBranches) {
+      const included = includedShas.has(branch.commitSha);
+      const existingLane = included ? laneBySha.get(branch.commitSha) : undefined;
+      const lane = existingLane ?? nextLane++;
+      branchLanes.set(branch.name, lane);
+      if (!included) continue;
+      let sha = branch.commitSha;
+      let guard = 0;
+      while (sha && includedShas.has(sha) && !laneBySha.has(sha) && guard < 20_000) {
+        laneBySha.set(sha, lane);
+        sha = commitBySha.get(sha)?.parents[0] ?? '';
+        guard += 1;
+      }
+    }
+    let highestLane = Math.max(0, nextLane - 1, ...laneBySha.values());
+    for (const node of commitNodes) {
+      if (node.sha && !laneBySha.has(node.sha)) {
+        const lane = nextLane++;
+        laneBySha.set(node.sha, lane);
+        highestLane = Math.max(highestLane, lane);
+      }
+    }
+
+    const commitXs = new Map<string, number>();
+    commitNodes.forEach((node, index) => {
+      if (node.sha) commitXs.set(node.sha, LEFT + index * WIDTH_STEP);
+    });
+    const dated = commitNodes
+      .map((node) => ({ node, time: Date.parse(node.date ?? '') }))
+      .filter((item) => Number.isFinite(item.time));
+    const minTime = dated.length > 0 ? Math.min(...dated.map((item) => item.time)) : Number.NaN;
+    const maxTime = dated.length > 0 ? Math.max(...dated.map((item) => item.time)) : Number.NaN;
+    const xForDate = (date: string | null): number => {
+      if (!date || !Number.isFinite(minTime) || !Number.isFinite(maxTime)) return LEFT;
+      const time = Date.parse(date);
+      if (!Number.isFinite(time)) return LEFT;
+      if (minTime === maxTime) return LEFT + Math.max(0, commitNodes.length - 1) * WIDTH_STEP;
+      const maxX = LEFT + Math.max(0, commitNodes.length - 1) * WIDTH_STEP;
+      return LEFT + ((time - minTime) / (maxTime - minTime)) * (maxX - LEFT);
+    };
+    const laneForNode = (node: GitHubGraphNode): number => {
+      if (node.type === 'commit' || node.type === 'merge') return (node.sha ? laneBySha.get(node.sha) : undefined) ?? 0;
+      if (node.type === 'branch') return branchLanes.get(String(node.ref)) ?? 0;
+      if (node.sha) return laneBySha.get(node.sha) ?? 0;
+      return 0;
+    };
+    const positions = new Map<string, { x: number; y: number; lane: number }>();
+    for (const node of graph.nodes) {
+      const lane = laneForNode(node);
+      const baseY = TOP + lane * LANE_HEIGHT + 22;
+      let y = baseY;
+      if (node.type === 'tag') y = baseY - 26;
+      else if (node.type === 'release') y = baseY - 40;
+      else if (node.type === 'branch') y = baseY + 25;
+      else if (node.type === 'pr') y = baseY + 43;
+      const x = node.sha && commitXs.has(node.sha) ? commitXs.get(node.sha)! : xForDate(node.date);
+      positions.set(node.id, { x, y, lane });
+    }
+    const width = Math.max(760, LEFT * 2 + Math.max(0, commitNodes.length - 1) * WIDTH_STEP);
+    const height = TOP + (highestLane + 1) * LANE_HEIGHT + 86;
+    return { commitNodes, positions, width, height };
+  }, [graph, detail]);
+
+  if (loading && !graph) {
+    return <div className="gh-graph-empty">正在构建版本演进图…</div>;
+  }
+  if (!graph || !layout) {
+    return <AlertBox tone="info" title="版本演进图尚未生成"><div>刷新该仓库后即可查看缓存的版本与分支拓扑。</div></AlertBox>;
+  }
+
+  const nodeById = new Map(graph.nodes.map((node) => [node.id, node]));
+  const selectedNode = selectedId ? nodeById.get(selectedId) ?? null : null;
+  const selectedCommit = selectedNode?.sha ? detail.commits.find((commit) => commit.sha === selectedNode.sha) : undefined;
+  const selectedRelease = selectedNode?.type === 'release' ? detail.releases.find((release) => release.id === selectedNode.ref) : undefined;
+  const selectedTag = selectedNode?.type === 'tag' ? detail.tags.find((tag) => tag.name === selectedNode.ref) : undefined;
+  const selectedBranch = selectedNode?.type === 'branch' ? detail.branches.find((branch) => branch.name === selectedNode.ref) : undefined;
+  const selectedPr = selectedNode?.type === 'pr' ? detail.pullRequests.find((pull) => pull.number === selectedNode.ref) : undefined;
+  const relatedNodes = selectedNode
+    ? graph.edges
+        .filter((edge) => edge.from === selectedNode.id || edge.to === selectedNode.id)
+        .map((edge) => nodeById.get(edge.from === selectedNode.id ? edge.to : edge.from))
+        .filter((node): node is GitHubGraphNode => Boolean(node))
+    : [];
+  const branchFiltered = (nodeId: string) => {
+    const node = nodeById.get(nodeId);
+    if (node?.type === 'branch') return visibleBranches.has(String(node.ref));
+    return true;
+  };
+  const nextHistory = graph.historyMonths < 6 ? 6 : graph.historyMonths < 12 ? 12 : graph.historyMonths < 24 ? 24 : 60;
+
+  const scrollToLatest = () => {
+    const scroller = scrollerRef.current;
+    if (scroller) scroller.scrollLeft = scroller.scrollWidth;
+  };
+
+  const zoomBy = (factor: number) => setZoom((current) => Math.min(2.4, Math.max(0.55, Math.round(current * factor * 100) / 100)));
+
+  return (
+    <section className="gh-graph-section" aria-label="版本演进图" data-testid="github-graph">
+      <div className="gh-section-head">
+        <div>
+          <span className="eyebrow">VERSION EVOLUTION</span>
+          <h3>版本演进图</h3>
+        </div>
+        <div className="gh-graph-tools">
+          <span className="gh-graph-range">最近 {graph.historyMonths} 个月</span>
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            onClick={() => void onLoadHistory(nextHistory)}
+            disabled={historyBusy || graph.historyMonths >= 60}
+          >
+            {historyBusy ? '加载中…' : `加载更早历史（${nextHistory} 个月）`}
+          </button>
+          <button type="button" className="icon-btn" onClick={scrollToLatest} title="回到最新版本" aria-label="回到最新版本">
+            <RotateCcw size={14} />
+          </button>
+          <button type="button" className="icon-btn" onClick={() => zoomBy(0.85)} title="缩小" aria-label="缩小"><Minus size={14} /></button>
+          <span className="gh-zoom-label">{Math.round(zoom * 100)}%</span>
+          <button type="button" className="icon-btn" onClick={() => zoomBy(1.15)} title="放大" aria-label="放大"><Plus size={14} /></button>
+        </div>
+      </div>
+
+      <div className="gh-branch-filters" aria-label="分支筛选">
+        <span>分支</span>
+        {branches.map((name, index) => {
+          const active = visibleBranches.has(name);
+          return (
+            <button
+              key={name}
+              type="button"
+              className={`gh-branch-chip ${active ? 'is-active' : ''}`}
+              onClick={() =>
+                setVisibleBranches((previous) => {
+                  const next = new Set(previous);
+                  if (next.has(name)) next.delete(name);
+                  else next.add(name);
+                  return next;
+                })
+              }
+              aria-pressed={active}
+            >
+              <span className="gh-branch-dot" style={{ background: BRANCH_COLORS[index % BRANCH_COLORS.length] }} />
+              {name}{name === graph.defaultBranch ? ' · 默认' : ''}
+            </button>
+          );
+        })}
+        <span className="gh-source-legend"><i className="gh-source-dot" /> 远程提交（本地融合将在阶段 4 接入）</span>
+      </div>
+
+      <div className="gh-graph-shell">
+        <div
+          ref={scrollerRef}
+          className="gh-graph-scroller"
+          onPointerDown={(event) => {
+            const target = event.target as Element;
+            if (target.closest('[data-graph-node]')) return;
+            if (!scrollerRef.current) return;
+            dragRef.current = { x: event.clientX, y: event.clientY, left: scrollerRef.current.scrollLeft, top: scrollerRef.current.scrollTop };
+            (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
+          }}
+          onPointerMove={(event) => {
+            const drag = dragRef.current;
+            if (!drag || !scrollerRef.current) return;
+            scrollerRef.current.scrollLeft = drag.left - (event.clientX - drag.x);
+            scrollerRef.current.scrollTop = drag.top - (event.clientY - drag.y);
+          }}
+          onPointerUp={() => {
+            dragRef.current = null;
+          }}
+          onWheel={(event) => {
+            if (!event.ctrlKey && !event.metaKey) return;
+            event.preventDefault();
+            zoomBy(event.deltaY < 0 ? 1.1 : 0.9);
+          }}
+        >
+          <svg
+            className="gh-graph-svg"
+            width={layout.width * zoom}
+            height={layout.height * zoom}
+            viewBox={`0 0 ${layout.width} ${layout.height}`}
+            role="img"
+            aria-label={`${graph.repoFullName} 的版本演进图`}
+          >
+            <g>
+              {graph.edges.map((edge) => {
+                if (!branchFiltered(edge.from) || !branchFiltered(edge.to)) return null;
+                const from = layout.positions.get(edge.from);
+                const to = layout.positions.get(edge.to);
+                if (!from || !to) return null;
+                const lane = layout.positions.get(edge.to)?.lane ?? 0;
+                const color = BRANCH_COLORS[lane % BRANCH_COLORS.length];
+                return (
+                  <path
+                    key={edge.id}
+                    d={edgePath(from, to)}
+                    fill="none"
+                    stroke={color}
+                    strokeWidth={edge.type === 'parent' ? 1.3 : 1}
+                    strokeOpacity={edge.type === 'parent' ? 0.55 : 0.38}
+                    strokeDasharray={edge.type === 'parent' ? undefined : '3 3'}
+                  />
+                );
+              })}
+            </g>
+            {graph.nodes.map((node) => {
+              if (!branchFiltered(node.id)) return null;
+              const position = layout.positions.get(node.id);
+              if (!position) return null;
+              const selected = selectedNode?.id === node.id;
+              const color = BRANCH_COLORS[position.lane % BRANCH_COLORS.length];
+              const showLabel = node.type !== 'commit' || zoom >= 0.8 || selected;
+              return (
+                <g
+                  key={node.id}
+                  data-graph-node={node.id}
+                  className={`gh-node gh-node-${node.type} ${selected ? 'is-selected' : ''}`}
+                  transform={`translate(${position.x} ${position.y})`}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    setSelectedId(selected ? null : node.id);
+                  }}
+                  role="button"
+                  tabIndex={0}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter' || event.key === ' ') {
+                      event.preventDefault();
+                      setSelectedId(selected ? null : node.id);
+                    }
+                  }}
+                >
+                  <title>{`${typeLabel(node.type)} · ${node.label}${node.date ? ` · ${relativeTime(node.date)}` : ''}`}</title>
+                  {node.type === 'commit' && <circle r={4.5} fill={color} stroke="#fff" strokeWidth={1.2} />}
+                  {node.type === 'merge' && <rect x={-5.2} y={-5.2} width={10.4} height={10.4} transform="rotate(45)" fill={color} stroke="#fff" strokeWidth={1.2} />}
+                  {node.type === 'branch' && <rect x={-5} y={-5} width={10} height={10} rx={3} fill={color} stroke="#fff" strokeWidth={1.2} />}
+                  {node.type === 'tag' && <circle r={5.5} fill="var(--surface)" stroke={color} strokeWidth={2} />}
+                  {node.type === 'release' && (
+                    <>
+                      <circle r={7.5} fill="var(--surface)" stroke={color} strokeWidth={2.2} />
+                      <circle r={2.8} fill={color} />
+                    </>
+                  )}
+                  {node.type === 'pr' && <circle r={5.5} fill={color} fillOpacity={0.18} stroke={color} strokeWidth={1.8} />}
+                  {showLabel && (
+                    <text
+                      x={9}
+                      y={node.type === 'release' || node.type === 'tag' ? -9 : 3}
+                      className={`gh-node-label gh-node-label-${node.type}`}
+                    >
+                      {node.label.length > 24 ? `${node.label.slice(0, 23)}…` : node.label}
+                    </text>
+                  )}
+                </g>
+              );
+            })}
+          </svg>
+        </div>
+
+        {selectedNode ? (
+          <aside className="gh-node-drawer" aria-label="节点详情" data-testid="gh-node-drawer">
+            <div className="gh-node-drawer-head">
+              <div>
+                <span className="eyebrow">{typeLabel(selectedNode.type)}</span>
+                <h3>{selectedNode.label}</h3>
+              </div>
+              <button type="button" className="icon-btn" onClick={() => setSelectedId(null)} aria-label="关闭节点详情"><X size={15} /></button>
+            </div>
+            <section className="gh-node-section">
+              <h4>基础信息</h4>
+              <dl className="gh-node-info">
+                {selectedCommit ? (
+                  <>
+                    <InfoRow label="SHA"><code>{selectedCommit.sha.slice(0, 12)}</code></InfoRow>
+                    <InfoRow label="作者">{selectedCommit.authorLogin || selectedCommit.authorName || '未知'}</InfoRow>
+                    <InfoRow label="提交时间">{selectedCommit.committedAt ? new Date(selectedCommit.committedAt).toLocaleString() : '未知'}</InfoRow>
+                    <InfoRow label="父提交">{selectedCommit.parents.length > 0 ? selectedCommit.parents.map((sha) => shortHash(sha)).join('、') : '无'}</InfoRow>
+                    <InfoRow label="来源"><span className="badge badge-neutral">远程</span></InfoRow>
+                  </>
+                ) : null}
+                {selectedRelease ? (
+                  <>
+                    <InfoRow label="版本号"><code>{selectedRelease.tagName}</code></InfoRow>
+                    <InfoRow label="发布时间">{selectedRelease.publishedAt ? new Date(selectedRelease.publishedAt).toLocaleString() : '尚未发布'}</InfoRow>
+                    {selectedRelease.authorLogin ? <InfoRow label="发布者">{selectedRelease.authorLogin}</InfoRow> : null}
+                  </>
+                ) : null}
+                {selectedTag ? (
+                  <>
+                    <InfoRow label="标签"><code>{selectedTag.name}</code></InfoRow>
+                    <InfoRow label="目标 Commit"><code>{shortHash(selectedTag.commitSha)}</code></InfoRow>
+                  </>
+                ) : null}
+                {selectedBranch ? (
+                  <>
+                    <InfoRow label="分支"><code>{selectedBranch.name}</code></InfoRow>
+                    <InfoRow label="头提交"><code>{shortHash(selectedBranch.commitSha)}</code></InfoRow>
+                    <InfoRow label="角色">{selectedBranch.name === detail.info.defaultBranch ? '默认分支' : '活跃分支'}</InfoRow>
+                  </>
+                ) : null}
+                {selectedPr ? (
+                  <>
+                    <InfoRow label="编号">#{selectedPr.number}</InfoRow>
+                    <InfoRow label="状态">{selectedPr.merged ? '已合并' : selectedPr.state}</InfoRow>
+                    <InfoRow label="作者">{selectedPr.authorLogin || '未知'}</InfoRow>
+                    <InfoRow label="分支">{selectedPr.headRef || '?'} → {selectedPr.baseRef || '?'}</InfoRow>
+                  </>
+                ) : null}
+              </dl>
+            </section>
+            <section className="gh-node-section">
+              <h4>变更详情</h4>
+              {selectedRelease?.body ? <p className="gh-node-body">{selectedRelease.body}</p> : null}
+              {selectedCommit ? <p className="gh-node-body">{selectedCommit.message}</p> : null}
+              {selectedPr ? <p className="gh-node-body">{selectedPr.title}</p> : null}
+              {!selectedRelease?.body && !selectedCommit && !selectedPr ? (
+                <p className="gh-node-muted">该节点没有额外的文本变更说明。</p>
+              ) : null}
+            </section>
+            <section className="gh-node-section">
+              <h4>开发溯源</h4>
+              {relatedNodes.length === 0 ? <p className="gh-node-muted">当前范围内没有相邻节点。</p> : (
+                <div className="gh-node-related">
+                  {relatedNodes.map((node) => (
+                    <button type="button" key={node.id} className="gh-related-node" onClick={() => setSelectedId(node.id)}>
+                      <span className="gh-related-type">{typeLabel(node.type)}</span>
+                      <span>{node.label}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+              <p className="gh-node-muted">当前范围：最近 {graph.historyMonths} 个月 · 远程数据</p>
+            </section>
+          </aside>
+        ) : null}
+      </div>
+    </section>
+  );
+}
