@@ -441,9 +441,17 @@ export class GitHubService {
       })(),
     ]);
 
+    let branchCommitsOk = true;
+    try {
+      branchCommitsOk = await this.fetchBranchCommits(client, entry, since, warnings);
+    } catch (error) {
+      branchCommitsOk = false;
+      warnings.push(`分支历史：${toAppError(error).message}`);
+    }
+
     entry.lastAttemptAt = nowIso;
     entry.lastError = warnings.length > 0 ? warnings.join('; ') : null;
-    if (commitsOk) entry.lastSyncAt = nowIso;
+    if (commitsOk && branchCommitsOk) entry.lastSyncAt = nowIso;
     let warning = warnings.length > 0 ? warnings.join('；') : undefined;
     try {
       await this.saveCache();
@@ -478,10 +486,50 @@ export class GitHubService {
     found.entry.commits = [...merged.values()].sort((a, b) =>
       (b.committedAt ?? b.authoredAt ?? '').localeCompare(a.committedAt ?? a.authoredAt ?? ''),
     );
+    await this.fetchBranchCommits(client, found.entry, since, []);
     found.entry.historyMonths = normalizedMonths;
     found.entry.lastAttemptAt = this.now().toISOString();
     await this.saveCache();
     return this.buildGraphForEntry(found.entry, normalizedMonths);
+  }
+
+  /**
+   * Fetch history for remote branches whose head is not yet in the default-branch cache.
+   * This keeps local-only/both classification faithful for active non-default branches
+   * without downloading commit history for every branch on every refresh.
+   */
+  private async fetchBranchCommits(
+    client: GitHubClient,
+    entry: CachedGitHubRepository,
+    since: string,
+    warnings: string[],
+  ): Promise<boolean> {
+    const known = new Set(entry.commits.map((commit) => commit.sha));
+    const branches = entry.branches
+      .filter((branch) => branch.name !== entry.info.defaultBranch && branch.commitSha && !known.has(branch.commitSha))
+      .slice(0, 10);
+    if (branches.length === 0) return true;
+    let ok = true;
+    const results = await Promise.all(
+      branches.map(async (branch) => {
+        try {
+          return await client.listCommits(entry.info.fullName, { since, sha: branch.name });
+        } catch (error) {
+          ok = false;
+          warnings.push(`分支 ${branch.name}：${toAppError(error).message}`);
+          return null;
+        }
+      }),
+    );
+    const merged = new Map(entry.commits.map((commit) => [commit.sha, commit]));
+    for (const result of results) {
+      if (!result) continue;
+      for (const commit of result.items) merged.set(commit.sha, commit);
+    }
+    entry.commits = [...merged.values()].sort((a, b) =>
+      (b.committedAt ?? b.authoredAt ?? '').localeCompare(a.committedAt ?? a.authoredAt ?? ''),
+    );
+    return ok;
   }
 
   private async resolveLocalRepositories(fullName: string): Promise<{ repositories: GitHubLocalRepository[]; manual: boolean }> {

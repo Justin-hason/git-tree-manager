@@ -8,6 +8,7 @@ All notable changes to GitTree are documented in this file. The format follows [
 
 - **On-demand commit details (phase 3 completion).** Selecting a Commit/Merge node now fetches GitHub's file list, addition/deletion counts and patch text only when needed; the detail drawer renders each file as a collapsible diff. Commit details are cached in `github-cache.json` and fall back to the cached copy with a warning when offline.
 - **Conflict file display in sync management.** The Worktree analysis card now lists conflicting file names directly, in addition to the conflict count and abort-merge action.
+- **Non-default remote branch precision.** During repository refresh/history expansion, up to ten active non-default branch heads not already present in the default-branch cache are fetched with `sha=<branch>` and merged by SHA. This improves remote/local/both classification for local commits on feature branches; branch fetch failures retain the cache and defer the incremental cursor.
 
 ## [1.6.0] — 2026-12-18
 

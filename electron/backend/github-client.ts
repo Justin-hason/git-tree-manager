@@ -264,11 +264,11 @@ export class GitHubClient {
 
   async listCommits(
     fullName: string,
-    options: { since?: string; etag?: string | null } = {},
+    options: { since?: string; sha?: string; etag?: string | null } = {},
   ): Promise<GitHubPageResult<GitHubCommit>> {
     const result = await this.pages<Record<string, unknown>>(
       `${repoPath(fullName)}/commits`,
-      { since: options.since },
+      { since: options.since, sha: options.sha },
       { etag: options.etag, maxPages: 20 },
     );
     return {

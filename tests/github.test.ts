@@ -505,6 +505,70 @@ test('GitHubService auto-associates local clones and supports manual overrides',
   }
 });
 
+test('remote non-default branch history is fetched for accurate local/remote classification', async () => {
+  const dir = fs.mkdtempSync(path.join(path.dirname(projectRoot), '.gittree-github-branch-test-'));
+  const vault = new MemoryVault();
+  const base = createMockFetch();
+  const historyCalls: string[] = [];
+  const fetchImpl: GitHubFetch = async (url, init) => {
+    const parsed = new URL(url);
+    if (parsed.pathname === '/repos/octo/demo/branches') {
+      return jsonResponse(
+        [
+          { name: 'main', commit: { sha: 'sha-1' }, protected: true },
+          { name: 'feature/graph', commit: { sha: 'feature-sha' }, protected: false },
+        ],
+        200,
+        { etag: 'branches-etag' },
+      );
+    }
+    if (parsed.pathname === '/repos/octo/demo/commits' && parsed.searchParams.get('sha') === 'feature/graph') {
+      historyCalls.push(url);
+      return jsonResponse([
+        {
+          sha: 'feature-sha',
+          html_url: 'https://github.com/octo/demo/commit/feature-sha',
+          commit: {
+            message: 'Remote feature commit',
+            author: { name: 'Octo', date: '2026-12-17T10:00:00Z' },
+            committer: { date: '2026-12-17T10:00:00Z' },
+          },
+          author: { login: 'octo' },
+          parents: ['sha-1'],
+        },
+      ]);
+    }
+    return base.fetchImpl(url, init);
+  };
+  const provider = {
+    listRepositories: async () => [
+      {
+        id: 'local-a',
+        name: 'demo-clone',
+        path: 'C:\\work\\demo',
+        remotes: ['https://github.com/octo/demo.git'],
+        githubRepositories: ['octo/demo'],
+        worktrees: [{ path: 'C:\\work\\demo', branch: 'feature/graph', headSha: 'feature-sha', isMain: true }],
+      },
+    ],
+    readCommits: async () => [
+      { sha: 'feature-sha', parents: ['sha-1'], message: 'Local feature commit', authorName: 'Octo', authoredAt: '2026-12-17T10:00:00Z', committedAt: '2026-12-17T10:00:00Z', repositoryId: 'local-a' },
+    ],
+  };
+  const service = new GitHubService({ dataDir: dir, vault, fetchImpl, localProvider: provider, now: () => new Date('2026-12-18T12:00:00.000Z') });
+  try {
+    await service.connect('ghp_test_token');
+    await service.addRepository('octo/demo');
+    assert.ok(historyCalls.some((url) => url.includes('sha=feature%2Fgraph')));
+    const graph = await service.getRepositoryGraph('octo/demo');
+    const node = graph.nodes.find((item) => item.id === 'commit:feature-sha');
+    assert.equal(node?.source, 'both');
+    assert.ok(graph.nodes.some((item) => item.id === 'branch:feature/graph'));
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('GitHub IPC schemas accept owner/repo and reject malformed repository names or tokens', () => {
   assert.deepEqual(parseIpcArgs('github:repo-add', ['octo/demo']), ['octo/demo']);
   assert.deepEqual(parseIpcArgs('github:connect', ['ghp_test_token']), ['ghp_test_token']);
