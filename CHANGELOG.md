@@ -2,6 +2,27 @@
 
 All notable changes to GitTree are documented in this file. The format follows [Keep a Changelog](https://keepachangelog.com/) and versions use [Semantic Versioning](https://semver.org/).
 
+## [1.3.0] — 2026-12-18
+
+_Completes the Worktree task feature end to end: task management UI, preload and validated IPC channels. `schemaVersion` stays at 2; task data remains local to `data/state.json`._
+
+### Added
+
+- **Task management UI.** The Worktree detail panel now lists tasks and supports creating (title, description, initial status), expanding a task to record `lastOpenedAt`, changing status, editing title/description and deleting with a confirmation dialog.
+- **Task IPC and preload API.** Added `tasks:list/create/update/status/remove/open` channels, Zod argument schemas, preload methods and `RendererApi.tasks`; title/description/status/id validation is enforced before reaching AppService.
+- **Task re-association on repository relocation.** The main worktree's tasks now follow the new `worktreeId` when the repository path changes, in the same persisted Store mutation as the repository path update (with rollback on write failure).
+
+### Fixed
+
+- **Keyboard and focus behavior.** `Ctrl+K`/`Ctrl+N` search/create signals no longer replay when switching pages; quick theme toggles ignore duplicate clicks while a save is pending; remote-branch worktree creation no longer treats the derived local branch name as user-edited; branch tabs, segmented controls and radio groups support arrow/Home/End navigation.
+- **Accessibility and UI details.** Toast live region is always mounted; context menus restore focus unless a modal takes over; Worktree rows no longer nest interactive buttons inside a button role; repository list buttons retain button semantics; form fields have programmatic labels; secondary text contrast is improved.
+
+### Changed
+
+- **Packaged smoke test is self-contained.** `test:packaged` now creates its own minimal fixture and can run without a prior E2E run.
+- **CI and release hardening.** CI now packages and smoke-tests the portable app. The Release workflow separates a read-only build job from a minimal `contents: write` publish job and passes the tag through an environment variable instead of interpolating it into PowerShell.
+- Backend tests remain at 52 (expanded task IPC validation) and E2E now covers the task panel flow.
+
 ## [1.2.1] — 2026-12-18
 
 ### Fixed
