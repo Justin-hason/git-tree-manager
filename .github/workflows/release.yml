@@ -1,0 +1,83 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Build, verify and publish Windows x64 portable release
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      # Node 22 ships npm 10, which runs the Electron / esbuild install scripts on fresh runners.
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Verify tag matches package.json version
+        shell: pwsh
+        run: |
+          $tag = "${{ github.ref_name }}"
+          $version = $tag.TrimStart('v')
+          $pkgVersion = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          if ($version -ne $pkgVersion) {
+            throw "Release tag '$tag' does not match package.json version '$pkgVersion'. Bump the version before tagging."
+          }
+          "APP_VERSION=$pkgVersion" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          Write-Host "Releasing GitTree $pkgVersion"
+
+      - name: TypeScript strict check
+        run: npm run typecheck
+
+      - name: Backend tests (real Git repositories)
+        run: npm test
+
+      - name: Build renderer and Electron main/preload
+        run: npm run build
+
+      - name: Electron end-to-end tests
+        run: npm run test:e2e
+
+      - name: Package portable Windows application
+        run: npm run package
+
+      - name: Smoke-test packaged executable
+        run: npm run test:packaged
+
+      - name: Create zip archive and SHA256 checksum
+        shell: pwsh
+        run: |
+          $version = $env:APP_VERSION
+          $folder = "release/GitTree-win32-x64"
+          $zip = "release/GitTree-$version-win32-x64.zip"
+          $sum = "$zip.sha256"
+          if (-not (Test-Path "$folder/GitTree.exe")) { throw "Packaged GitTree.exe was not produced." }
+          if (Test-Path "$folder/data") { Remove-Item -Recurse -Force "$folder/data" }
+          if (Test-Path $zip) { Remove-Item -Force $zip }
+          if (Test-Path $sum) { Remove-Item -Force $sum }
+          Compress-Archive -Path $folder -DestinationPath $zip -CompressionLevel Optimal
+          $hash = (Get-FileHash -Path $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  GitTree-$version-win32-x64.zip" | Set-Content -Path $sum -Encoding ascii
+          "ZIP_PATH=$zip" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          "SUM_PATH=$sum" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          Write-Host "SHA256: $hash"
+
+      - name: Publish GitHub Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $tag = "${{ github.ref_name }}"
+          gh release create $tag "$env:ZIP_PATH" "$env:SUM_PATH" --title "GitTree $tag" --generate-notes
