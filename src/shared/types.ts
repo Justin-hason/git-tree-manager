@@ -326,6 +326,14 @@ export interface RendererApi {
     rename(input: RenameBranchInput): Promise<ApiResult<BranchList>>;
     track(input: TrackBranchInput): Promise<ApiResult<BranchList>>;
   };
+  tasks: {
+    list(worktreeId: string): Promise<ApiResult<WorktreeTask[]>>;
+    create(input: CreateWorktreeTaskInput): Promise<ApiResult<WorktreeTask>>;
+    update(taskId: string, input: UpdateWorktreeTaskInput): Promise<ApiResult<WorktreeTask>>;
+    updateStatus(taskId: string, status: WorktreeTaskStatus): Promise<ApiResult<WorktreeTask>>;
+    remove(taskId: string): Promise<ApiResult<boolean>>;
+    markOpened(taskId: string): Promise<ApiResult<WorktreeTask>>;
+  };
   logs: {
     list(): Promise<ApiResult<OperationLog[]>>;
     clear(): Promise<ApiResult<OperationLog[]>>;

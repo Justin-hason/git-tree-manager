@@ -42,6 +42,11 @@ jobs:
       - name: Electron end-to-end tests
         run: npm run test:e2e
 
+      - name: Package and smoke-test portable application
+        run: |
+          npm run package
+          npm run test:packaged
+
       - name: Upload E2E screenshots
         if: always()
         uses: actions/upload-artifact@v4

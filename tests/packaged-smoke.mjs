@@ -2,10 +2,12 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { _electron as electron } from 'playwright-core';
-import { e2eRoot, projectRoot } from './e2e-fixture.mjs';
+import { createFixture, projectRoot } from './e2e-fixture.mjs';
 
 const exePath = path.join(projectRoot, 'release', 'GitTree-win32-x64', 'GitTree.exe');
-const dataDir = path.join(e2eRoot, 'data');
+// Build a minimal self-contained fixture instead of depending on a previous E2E run.
+const fixture = createFixture();
+const dataDir = fixture.dataDir;
 assert.ok(fs.existsSync(exePath), `packaged executable missing: ${exePath}`);
 const asar = path.join(path.dirname(exePath), 'resources', 'app.asar');
 assert.ok(fs.existsSync(asar), 'resources/app.asar missing');
@@ -23,7 +25,7 @@ const page = await app.firstWindow({ timeout: 45_000 });
 const errors = [];
 page.on('pageerror', (error) => errors.push(error.message));
 try {
-  await page.waitForSelector('[data-testid="worktree-row-feature-checkout-flow"]', { timeout: 25_000 });
+  await page.waitForSelector('[data-testid="worktree-row-feature-login"]', { timeout: 25_000 });
   const title = await page.title();
   assert.match(title, /GitTree/);
   const csp = await page.locator('meta[http-equiv="Content-Security-Policy"]').getAttribute('content');

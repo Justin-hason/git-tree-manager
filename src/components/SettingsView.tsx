@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import type { AppSettings, ThemeMode, TerminalType } from '../shared/types';
 import { call, toErrorInfo, type ToastTone } from '../lib/api';
+import { handleRadioGroupKeyDown } from '../lib/a11y';
 import { AlertBox, ConfirmDialog, ToggleSwitch } from './Modal';
 
 interface SettingsViewProps {
@@ -342,7 +343,16 @@ export function SettingsView({ settings, dataDir, onSave, onReset, notify }: Set
               </div>
             </div>
             <div className="settings-card-body">
-              <div className="theme-options" role="radiogroup" aria-label="界面主题">
+              <div
+                className="theme-options"
+                role="radiogroup"
+                aria-label="界面主题"
+                onKeyDown={(event) =>
+                  handleRadioGroupKeyDown(event, THEME_OPTIONS.map((option) => option.value), draft.theme, (theme) =>
+                    update('theme', theme),
+                  )
+                }
+              >
                 {THEME_OPTIONS.map((option) => {
                   const Icon = option.icon;
                   const active = draft.theme === option.value;
@@ -352,6 +362,7 @@ export function SettingsView({ settings, dataDir, onSave, onReset, notify }: Set
                       type="button"
                       role="radio"
                       aria-checked={active}
+                      tabIndex={active ? 0 : -1}
                       className={`theme-option ${active ? 'is-active' : ''}`}
                       onClick={() => update('theme', option.value)}
                       data-testid={`settings-theme-${option.value}`}

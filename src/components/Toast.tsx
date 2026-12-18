@@ -16,7 +16,6 @@ function ToastIcon({ tone }: { tone: ToastItem['tone'] }) {
 }
 
 export function ToastViewport({ toasts, onDismiss }: { toasts: ToastItem[]; onDismiss: (id: number) => void }) {
-  if (toasts.length === 0) return null;
   return createPortal(
     <div className="toast-viewport" aria-live="polite">
       {toasts.map((toast) => (

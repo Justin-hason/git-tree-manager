@@ -24,10 +24,12 @@ interface ContextMenuProps {
 export function ContextMenu({ x, y, items, onClose, ariaLabel = '操作菜单' }: ContextMenuProps) {
   const menuRef = useRef<HTMLDivElement>(null);
   const [position, setPosition] = useState({ left: x, top: y });
+  const returnFocusRef = useRef<HTMLElement | null>(null);
 
   useLayoutEffect(() => {
     const menu = menuRef.current;
     if (!menu) return;
+    if (document.activeElement instanceof HTMLElement) returnFocusRef.current = document.activeElement;
     const rect = menu.getBoundingClientRect();
     const padding = 10;
     const left = Math.max(padding, Math.min(x, window.innerWidth - rect.width - padding));
@@ -35,6 +37,15 @@ export function ContextMenu({ x, y, items, onClose, ariaLabel = '操作菜单' }
     setPosition({ left, top });
     menu.focus({ preventScroll: true });
   }, [x, y, items.length]);
+
+  useEffect(() => {
+    return () => {
+      const target = returnFocusRef.current;
+      if (target?.isConnected && !document.querySelector('.modal-backdrop')) {
+        target.focus({ preventScroll: true });
+      }
+    };
+  }, []);
 
   useEffect(() => {
     const handlePointer = (event: MouseEvent) => {

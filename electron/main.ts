@@ -144,6 +144,18 @@ function registerIpc(): void {
   handle('branches:rename', (input: Parameters<AppService['renameBranch']>[0]) => service.renameBranch(input));
   handle('branches:track', (input: Parameters<AppService['trackBranch']>[0]) => service.trackBranch(input));
 
+  // ------------------------------- tasks -------------------------------
+  handle('tasks:list', (worktreeId: string) => service.listTasks(worktreeId));
+  handle('tasks:create', (input: Parameters<AppService['createTask']>[0]) => service.createTask(input));
+  handle('tasks:update', (taskId: string, input: Parameters<AppService['updateTask']>[1]) =>
+    service.updateTask(taskId, input),
+  );
+  handle('tasks:status', (taskId: string, status: Parameters<AppService['updateTaskStatus']>[1]) =>
+    service.updateTaskStatus(taskId, status),
+  );
+  handle('tasks:remove', (taskId: string) => service.deleteTask(taskId));
+  handle('tasks:open', (taskId: string) => service.markTaskOpened(taskId));
+
   // ------------------------------- logs --------------------------------
   handle('logs:list', () => service.listLogs());
   handle('logs:clear', () => service.clearLogs());

@@ -377,6 +377,68 @@ export class Store {
   }
 
   /**
+   * Re-associate tasks when a worktree's derived ID changes (for example the main worktree
+   * after relocating the repository). This is an internal system migration, not a user edit.
+   */
+  reassignWorktreeTasks(oldWorktreeId: string, newWorktreeId: string): Promise<number> {
+    if (oldWorktreeId === newWorktreeId) return Promise.resolve(0);
+    return this.enqueueTaskMutation(async () => {
+      this.assertWritable();
+      const before = this.taskRecords;
+      let changed = 0;
+      const next = before.map((task) => {
+        if (task.worktreeId !== oldWorktreeId) return task;
+        changed += 1;
+        return { ...task, worktreeId: newWorktreeId };
+      });
+      if (changed === 0) return 0;
+      this.taskRecords = next;
+      await this.persistTaskChange(() => {
+        this.taskRecords = before;
+      });
+      return changed;
+    });
+  }
+
+  /** Update the stored repository path/name and re-associate its main-worktree tasks atomically. */
+  relocateRepositoryAndReassignTasks(
+    repositoryId: string,
+    newPath: string,
+    newName: string,
+    oldMainWorktreeId: string,
+    newMainWorktreeId: string,
+  ): Promise<number> {
+    return this.enqueueTaskMutation(async () => {
+      this.assertWritable();
+      const repository = this.repositories.find((repo) => repo.id === repositoryId);
+      if (!repository) {
+        throw new AppError('REPO_NOT_FOUND', '找不到该仓库，它可能已从列表中被移除。', repositoryId, '请刷新页面后重试。');
+      }
+      const previousPath = repository.path;
+      const previousName = repository.name;
+      const tasksBefore = this.taskRecords;
+      let reassigned = 0;
+      const nextTasks = tasksBefore.map((task) => {
+        if (task.worktreeId !== oldMainWorktreeId || oldMainWorktreeId === newMainWorktreeId) return task;
+        reassigned += 1;
+        return { ...task, worktreeId: newMainWorktreeId };
+      });
+      repository.path = newPath;
+      repository.name = newName;
+      this.taskRecords = nextTasks;
+      try {
+        await this.persist();
+      } catch (error) {
+        repository.path = previousPath;
+        repository.name = previousName;
+        this.taskRecords = tasksBefore;
+        throw this.stateWriteError(error, '仓库重新定位未能写入本地数据文件。');
+      }
+      return reassigned;
+    });
+  }
+
+  /**
    * Remove a repository record and all tasks of its worktrees in a single atomic write.
    * Used by AppService.removeRepository so repository removal and task cleanup stay consistent.
    */

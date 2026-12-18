@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ArrowLeftRight, Check, GitBranch, Loader2, RefreshCw, Search } from 'lucide-react';
 import type { AppErrorInfo, BranchList, RepositoryInfo, SwitchBranchInput, WorktreeInfo } from '../shared/types';
 import { call, toErrorInfo } from '../lib/api';
+import { handleRadioGroupKeyDown } from '../lib/a11y';
 import { relativeTime } from '../lib/format';
 import { AlertBox, Modal } from './Modal';
 
@@ -101,6 +102,7 @@ export function SwitchBranchModal({ repo, worktree, onClose, onConfirm }: Switch
           <input
             className="search-input"
             placeholder="搜索本地分支或提交摘要…"
+            aria-label="搜索本地分支"
             value={query}
             onChange={(event) => setQuery(event.target.value)}
             spellCheck={false}
@@ -132,8 +134,18 @@ export function SwitchBranchModal({ repo, worktree, onClose, onConfirm }: Switch
             </div>
           </div>
         ) : (
-          <div className="branch-pick-list" role="radiogroup" aria-label="可切换的本地分支">
-            {options.map((item) => {
+          <div
+            className="branch-pick-list"
+            role="radiogroup"
+            aria-label="可切换的本地分支"
+            onKeyDown={(event) =>
+              handleRadioGroupKeyDown(event, options.map((item) => item.name), selected, (name) => {
+                setSelected(name);
+                setSubmitError(null);
+              })
+            }
+          >
+            {options.map((item, index) => {
               const active = selected === item.name;
               return (
                 <button
@@ -141,6 +153,7 @@ export function SwitchBranchModal({ repo, worktree, onClose, onConfirm }: Switch
                   type="button"
                   role="radio"
                   aria-checked={active}
+                  tabIndex={active || (index === 0 && !options.some((entry) => entry.name === selected)) ? 0 : -1}
                   className={`branch-pick ${active ? 'is-active' : ''}`}
                   onClick={() => {
                     setSelected(item.name);

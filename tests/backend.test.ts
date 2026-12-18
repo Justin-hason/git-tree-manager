@@ -744,6 +744,22 @@ test('GitTree hardening: concurrency, IPC validation, navigation and state migra
     assert.deepEqual(parseIpcArgs('settings:update', [{ theme: 'dark', autoRefresh: true }]), [
       { theme: 'dark', autoRefresh: true },
     ]);
+    const validTaskCreate = {
+      repoId: 'repo-1',
+      worktreeId: 'worktree-1',
+      title: '实现任务面板',
+      description: '',
+      status: 'todo',
+    };
+    assert.deepEqual(parseIpcArgs('tasks:create', [validTaskCreate]), [validTaskCreate]);
+    assert.deepEqual(parseIpcArgs('tasks:update', ['task-1', { title: '新标题', status: 'review' }]), [
+      'task-1',
+      { title: '新标题', status: 'review' },
+    ]);
+    assert.deepEqual(parseIpcArgs('tasks:status', ['task-1', 'completed']), ['task-1', 'completed']);
+    assert.deepEqual(parseIpcArgs('tasks:list', ['worktree-1']), ['worktree-1']);
+    assert.deepEqual(parseIpcArgs('tasks:open', ['task-1']), ['task-1']);
+    assert.deepEqual(parseIpcArgs('tasks:remove', ['task-1']), ['task-1']);
     assert.deepEqual(parseIpcArgs('dialog:directory', []), [undefined, undefined]);
     assert.deepEqual(parseIpcArgs('dialog:directory', ['选择文件夹']), ['选择文件夹', undefined]);
     assert.deepEqual(parseIpcArgs('app:bootstrap', []), []);
@@ -776,6 +792,21 @@ test('GitTree hardening: concurrency, IPC validation, navigation and state migra
       ['settings:update', [{ unknownKey: true }]],
       ['settings:update', [{ autoRefresh: 'yes' }]],
       ['settings:update', [null]],
+      ['tasks:create', [{ ...validTaskCreate, title: '' }]],
+      ['tasks:create', [{ ...validTaskCreate, title: 'x'.repeat(201) }]],
+      ['tasks:create', [{ ...validTaskCreate, description: 'x'.repeat(2001) }]],
+      ['tasks:create', [{ ...validTaskCreate, status: 'blocked' }]],
+      ['tasks:create', [{ ...validTaskCreate, repoId: 'bad id' }]],
+      ['tasks:create', [{ ...validTaskCreate, worktreeId: '' }]],
+      ['tasks:create', [{ ...validTaskCreate, extra: true }]],
+      ['tasks:update', ['task-1', { title: 'x', worktreeId: 'other' }]],
+      ['tasks:update', ['', { title: 'x' }]],
+      ['tasks:status', ['task-1', 'blocked']],
+      ['tasks:status', ['task-1']],
+      ['tasks:list', ['']],
+      ['tasks:list', ['worktree-1', 'extra']],
+      ['tasks:open', [1]],
+      ['tasks:remove', [null]],
       ['system:open-editor', ['']],
       ['system:open-editor', [42]],
       ['system:open-terminal', [null]],
@@ -1972,7 +2003,14 @@ test('GitTree v1.2 task management backend', async (t) => {
       folderName: 'wt-a',
     });
     const linkedA = findWorktree(infoA, path.join(worktreesA, 'wt-a'));
+    const originalMainA = infoA.worktrees.find((item) => item.isMain);
+    assert.ok(originalMainA);
     const taskALinked = await lifecycle.createTask({ repoId: idA, worktreeId: linkedA.id, title: 'A 仓库链接工作区任务' });
+    const taskAMainBefore = await lifecycle.createTask({
+      repoId: idA,
+      worktreeId: originalMainA.id,
+      title: 'A 仓库原主工作区任务',
+    });
 
     let infoB = await lifecycle.addRepository(repoBPath);
     const idB = infoB.id;
@@ -2003,11 +2041,18 @@ test('GitTree v1.2 task management backend', async (t) => {
     // A task on the relocated main worktree must also be cleared when the repository is removed.
     const relocatedMain = relocated.worktrees.find((item) => item.isMain);
     assert.ok(relocatedMain);
-    const taskAMain = await lifecycle.createTask({ repoId: idA, worktreeId: relocatedMain.id, title: 'A 仓库主工作区任务' });
+    assert.notEqual(originalMainA.id, relocatedMain.id);
+    assert.deepEqual(
+      (await lifecycle.listTasks(relocatedMain.id)).map((task) => task.id),
+      [taskAMainBefore.id],
+      'tasks of the old main worktree must follow the new main worktree ID after relocation',
+    );
+    const taskAMainAfter = await lifecycle.createTask({ repoId: idA, worktreeId: relocatedMain.id, title: 'A 仓库新主工作区任务' });
     assert.equal(await lifecycle.removeRepository(idA), true);
     assert.equal(lifecycle.store.getRepository(idA), undefined);
     assert.equal(lifecycle.store.getTaskById(taskALinked.id), undefined);
-    assert.equal(lifecycle.store.getTaskById(taskAMain.id), undefined);
+    assert.equal(lifecycle.store.getTaskById(taskAMainBefore.id), undefined);
+    assert.equal(lifecycle.store.getTaskById(taskAMainAfter.id), undefined);
     assert.deepEqual(await lifecycle.listTasks(linkedA.id), []);
     assert.deepEqual(await lifecycle.listTasks(relocatedMain.id), []);
 

@@ -494,21 +494,13 @@ export class AppService {
           this.refreshInFlight.delete(id);
         }
         const previousPath = repo.path;
-        const previousName = repo.name;
-        repo.path = root;
-        repo.name = path.basename(root) || root;
-        try {
-          await this.store.persist();
-        } catch (error) {
-          repo.path = previousPath;
-          repo.name = previousName;
-          throw new AppError(
-            'STATE_WRITE_FAILED',
-            '仓库重新定位未能写入本地数据文件。',
-            error instanceof Error ? error.message : String(error),
-            '请检查 data 目录的写入权限和磁盘空间，然后重试。',
-          );
-        }
+        await this.store.relocateRepositoryAndReassignTasks(
+          id,
+          root,
+          path.basename(root) || root,
+          this.worktreeIdFor(id, previousPath),
+          this.worktreeIdFor(id, root),
+        );
         const repository = await this.refreshRepository(id);
         meta.target = root;
         meta.cwd = root;

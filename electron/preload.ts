@@ -30,6 +30,14 @@ const api: RendererApi = {
     rename: (input) => invoke('branches:rename', input),
     track: (input) => invoke('branches:track', input),
   },
+  tasks: {
+    list: (worktreeId) => invoke('tasks:list', worktreeId),
+    create: (input) => invoke('tasks:create', input),
+    update: (taskId, input) => invoke('tasks:update', taskId, input),
+    updateStatus: (taskId, status) => invoke('tasks:status', taskId, status),
+    remove: (taskId) => invoke('tasks:remove', taskId),
+    markOpened: (taskId) => invoke('tasks:open', taskId),
+  },
   logs: {
     list: () => invoke('logs:list'),
     clear: () => invoke('logs:clear'),

@@ -57,12 +57,13 @@ export function LogsView({ logs, searchSignal, onCopy }: LogsViewProps) {
   const [filter, setFilter] = useState<ResultFilter>('all');
   const [selectedId, setSelectedId] = useState<string>(() => logs[0]?.id ?? '');
   const searchRef = useRef<HTMLInputElement>(null);
+  const lastSearchSignalRef = useRef(searchSignal);
 
   useEffect(() => {
-    if (searchSignal > 0) {
-      searchRef.current?.focus();
-      searchRef.current?.select();
-    }
+    if (searchSignal === lastSearchSignalRef.current) return;
+    lastSearchSignalRef.current = searchSignal;
+    searchRef.current?.focus();
+    searchRef.current?.select();
   }, [searchSignal]);
 
   useEffect(() => {

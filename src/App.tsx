@@ -165,7 +165,7 @@ function Sidebar({
         </div>
       ) : null}
 
-      <div className="repo-list" role="list" aria-label="已添加的仓库">
+      <div className="repo-list" role="group" aria-label="已添加的仓库">
         {repos.length === 0 ? (
           <div className="repo-empty">
             <span className="repo-empty-icon">
@@ -196,7 +196,6 @@ function Sidebar({
               <button
                 key={repo.id}
                 type="button"
-                role="listitem"
                 className={`repo-item ${active ? 'is-active' : ''} ${repo.missing || repo.error ? 'is-problem' : ''}`}
                 onClick={() => onSelectRepo(repo.id)}
                 onContextMenu={(event) => onRepoContextMenu(event, repo)}
@@ -363,6 +362,7 @@ export default function App() {
 
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const toastSeq = useRef(0);
+  const quickThemeBusyRef = useRef(false);
 
   const [systemDark, setSystemDark] = useState<boolean>(() => {
     try {
@@ -895,7 +895,8 @@ export default function App() {
   }, []);
 
   const handleQuickTheme = useCallback(async () => {
-    if (!settings) return;
+    if (!settings || quickThemeBusyRef.current) return;
+    quickThemeBusyRef.current = true;
     const nextTheme = effectiveTheme === 'dark' ? 'light' : 'dark';
     try {
       const saved = await call(window.gtm.settings.update({ theme: nextTheme }));
@@ -903,6 +904,8 @@ export default function App() {
     } catch (error) {
       const info = toErrorInfo(error);
       notify('error', info.message, info.solution || info.detail);
+    } finally {
+      quickThemeBusyRef.current = false;
     }
   }, [settings, effectiveTheme, notify]);
 
@@ -974,7 +977,9 @@ export default function App() {
       const key = event.key.toLowerCase();
       if (modifier && key === 'k') {
         event.preventDefault();
-        setSearchSignal((value) => value + 1);
+        if (page === 'worktrees' || page === 'branches' || page === 'logs') {
+          setSearchSignal((value) => value + 1);
+        }
         return;
       }
       if (event.key === 'F5') {

@@ -35,6 +35,27 @@ const branchSchema = z
   .refine(noNull, 'branch name must not contain NUL');
 
 const nonEmptyBranchSchema = branchSchema.min(1);
+const taskIdSchema = z.string().min(1).max(256).refine(noNull, 'task id must not contain NUL');
+const worktreeIdSchema = z.string().min(1).max(256).refine(noNull, 'worktree id must not contain NUL');
+const taskStatusSchema = z.enum(['todo', 'in-progress', 'review', 'completed']);
+
+const taskCreateSchema = z
+  .object({
+    repoId: repoIdSchema,
+    worktreeId: worktreeIdSchema,
+    title: z.string().min(1).max(200).refine(noNull, 'title must not contain NUL'),
+    description: z.string().max(2000).refine(noNull, 'description must not contain NUL').optional(),
+    status: taskStatusSchema.optional(),
+  })
+  .strict();
+
+const taskUpdateSchema = z
+  .object({
+    title: z.string().min(1).max(200).refine(noNull, 'title must not contain NUL').optional(),
+    description: z.string().max(2000).refine(noNull, 'description must not contain NUL').optional(),
+    status: taskStatusSchema.optional(),
+  })
+  .strict();
 
 const worktreeCreateSchema = z
   .object({
@@ -190,6 +211,13 @@ export const IPC_ARG_PARSERS: Record<string, ArgParser> = {
   'branches:remove': exact(branchRemoveSchema),
   'branches:rename': exact(branchRenameSchema),
   'branches:track': exact(branchTrackSchema),
+
+  'tasks:list': exact(worktreeIdSchema),
+  'tasks:create': exact(taskCreateSchema),
+  'tasks:update': exact(taskIdSchema, taskUpdateSchema),
+  'tasks:status': exact(taskIdSchema, taskStatusSchema),
+  'tasks:remove': exact(taskIdSchema),
+  'tasks:open': exact(taskIdSchema),
 
   'logs:list': zeroArgs,
   'logs:clear': zeroArgs,

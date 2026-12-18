@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ReactNode } from 'react';
+import { useEffect, useRef, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { AlertTriangle, Info, Loader2, X } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
@@ -206,8 +206,26 @@ export function SegmentedControl<T extends string>({
   onChange: (value: T) => void;
   ariaLabel: string;
 }) {
+  const handleKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    const keys = ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'];
+    if (!keys.includes(event.key)) return;
+    event.preventDefault();
+    const buttons = [...event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="radio"]')];
+    const currentIndex = options.findIndex((option) => option.value === value);
+    let nextIndex = currentIndex;
+    if (event.key === 'Home') nextIndex = 0;
+    else if (event.key === 'End') nextIndex = buttons.length - 1;
+    else {
+      const delta = event.key === 'ArrowLeft' || event.key === 'ArrowUp' ? -1 : 1;
+      nextIndex = (currentIndex + delta + options.length) % options.length;
+    }
+    const next = options[nextIndex];
+    if (!next) return;
+    onChange(next.value);
+    buttons[nextIndex]?.focus();
+  };
   return (
-    <div className="segmented" role="radiogroup" aria-label={ariaLabel}>
+    <div className="segmented" role="radiogroup" aria-label={ariaLabel} onKeyDown={handleKeyDown}>
       {options.map((option) => {
         const Icon = option.icon;
         return (
@@ -216,6 +234,7 @@ export function SegmentedControl<T extends string>({
             type="button"
             role="radio"
             aria-checked={value === option.value}
+            tabIndex={value === option.value ? 0 : -1}
             className={`segmented-item ${value === option.value ? 'is-active' : ''}`}
             onClick={() => onChange(option.value)}
           >

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import {
   AlertTriangle,
   ArrowDown,
@@ -868,6 +868,8 @@ export function BranchesView({
   const [detailTarget, setDetailTarget] = useState<BranchInfo | null>(null);
   const [context, setContext] = useState<{ x: number; y: number; branch: BranchInfo } | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
+  const lastSearchSignalRef = useRef(searchSignal);
+  const lastCreateSignalRef = useRef(createSignal);
 
   useEffect(() => {
     setTab('local');
@@ -881,14 +883,16 @@ export function BranchesView({
   }, [repo.id]);
 
   useEffect(() => {
-    if (searchSignal > 0) {
-      searchRef.current?.focus();
-      searchRef.current?.select();
-    }
+    if (searchSignal === lastSearchSignalRef.current) return;
+    lastSearchSignalRef.current = searchSignal;
+    searchRef.current?.focus();
+    searchRef.current?.select();
   }, [searchSignal]);
 
   useEffect(() => {
-    if (createSignal > 0) setCreateOpen(true);
+    if (createSignal === lastCreateSignalRef.current) return;
+    lastCreateSignalRef.current = createSignal;
+    setCreateOpen(true);
   }, [createSignal]);
 
   const baseLabel = data ? (data.mergedBaseDetached ? '当前 HEAD' : data.mergedBase || '主分支') : '主分支';
@@ -977,6 +981,16 @@ export function BranchesView({
     },
     [onOpenCreate],
   );
+
+  const handleTabKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
+    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+    event.preventDefault();
+    const next = tab === 'local' ? 'remote' : 'local';
+    setTab(next);
+    window.requestAnimationFrame(() => {
+      document.getElementById(`branch-tab-${next}`)?.focus();
+    });
+  };
 
   const openContextAtButton = (event: React.MouseEvent, branch: BranchInfo) => {
     event.stopPropagation();
@@ -1084,21 +1098,29 @@ export function BranchesView({
       <div className="branch-toolbar">
         <div className="branch-tabs" role="tablist" aria-label="分支类型">
           <button
+            id="branch-tab-local"
             type="button"
             role="tab"
             aria-selected={tab === 'local'}
+            aria-controls="branch-tabpanel"
+            tabIndex={tab === 'local' ? 0 : -1}
             className={`branch-tab ${tab === 'local' ? 'is-active' : ''}`}
             onClick={() => setTab('local')}
+            onKeyDown={handleTabKeyDown}
             data-testid="branch-tab-local"
           >
             本地分支 <span className="tab-count">{localCount}</span>
           </button>
           <button
+            id="branch-tab-remote"
             type="button"
             role="tab"
             aria-selected={tab === 'remote'}
+            aria-controls="branch-tabpanel"
+            tabIndex={tab === 'remote' ? 0 : -1}
             className={`branch-tab ${tab === 'remote' ? 'is-active' : ''}`}
             onClick={() => setTab('remote')}
+            onKeyDown={handleTabKeyDown}
             data-testid="branch-tab-remote"
           >
             远程分支 <span className="tab-count">{remoteCount}</span>
@@ -1185,7 +1207,12 @@ export function BranchesView({
           )}
         </div>
       ) : (
-        <div className="branch-list" role="tabpanel">
+        <div
+          className="branch-list"
+          role="tabpanel"
+          id="branch-tabpanel"
+          aria-labelledby={`branch-tab-${tab}`}
+        >
           {activeFiltered.map((branch) => (
             <div
               className={`branch-row ${branch.usedBy ? 'is-used' : ''}`}

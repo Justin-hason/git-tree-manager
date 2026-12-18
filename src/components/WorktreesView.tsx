@@ -45,6 +45,7 @@ import { ContextMenu, type ContextMenuItem } from './ContextMenu';
 import { AlertBox, ConfirmDialog } from './Modal';
 import { DeleteWorktreeModal } from './DeleteWorktreeModal';
 import { SwitchBranchModal } from './SwitchBranchModal';
+import { WorktreeTasksPanel } from './WorktreeTasksPanel';
 
 type ViewMode = 'list' | 'card';
 type StatusFilter = 'all' | 'clean' | 'dirty' | 'locked' | 'missing';
@@ -185,16 +186,7 @@ function WorktreeRow({
       onClick={onSelect}
       onDoubleClick={() => !unavailable && onOpenFolder()}
       onContextMenu={onContextMenu}
-      tabIndex={0}
-      role="button"
-      aria-pressed={selected}
       aria-label={`${worktree.name}，分支 ${branchLabel}`}
-      onKeyDown={(event) => {
-        if (event.key === 'Enter' || event.key === ' ') {
-          event.preventDefault();
-          onSelect();
-        }
-      }}
       data-testid={`worktree-row-${worktree.name}`}
     >
       <div className="wt-main">
@@ -204,7 +196,11 @@ function WorktreeRow({
           </span>
           <div className="wt-title-block">
             <div className="wt-name-line">
-              <h3 className="wt-name">{worktree.name}</h3>
+              <h3 className="wt-name">
+                <button type="button" className="wt-name-btn" onClick={stop(onSelect)}>
+                  {worktree.name}
+                </button>
+              </h3>
               <WorktreeBadges worktree={worktree} />
             </div>
             <div className="wt-path-line">
@@ -586,6 +582,12 @@ function WorktreeDetail({
           )}
         </section>
 
+        <WorktreeTasksPanel
+          repoId={repo.id}
+          worktreeId={worktree.id}
+          disabled={unavailable || worktree.state === 'error'}
+        />
+
         <div className="detail-footnote">
           <GitMerge size={13} /> 状态读取于 {relativeTime(repo.fetchedAt)}
           {worktree.upstream ? ` · 上游 ${worktree.upstream}` : ''}
@@ -791,6 +793,7 @@ export function WorktreesView({
   const [pruning, setPruning] = useState(false);
   const [pruneError, setPruneError] = useState<string | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
+  const lastSearchSignalRef = useRef(searchSignal);
 
   useEffect(() => {
     try {
@@ -812,10 +815,10 @@ export function WorktreesView({
   }, [repo?.id]);
 
   useEffect(() => {
-    if (searchSignal > 0) {
-      searchRef.current?.focus();
-      searchRef.current?.select();
-    }
+    if (searchSignal === lastSearchSignalRef.current) return;
+    lastSearchSignalRef.current = searchSignal;
+    searchRef.current?.focus();
+    searchRef.current?.select();
   }, [searchSignal]);
 
   const worktrees = repo?.worktrees ?? [];

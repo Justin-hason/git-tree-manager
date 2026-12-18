@@ -184,6 +184,33 @@ async function runMainFlow() {
     for (const expected of ['已暂存', '未暂存', '新增', '已删除', 'README.md', 'src/app.txt', 'src/login-panel.ts', 'design-notes.md', '领先', '落后']) {
       assert.ok(detailText.includes(expected), `detail should include ${expected}`);
     }
+
+    console.log('  → worktree task panel');
+    const taskPanel = page.getByTestId('worktree-tasks');
+    await taskPanel.getByLabel('新任务标题').fill('验证任务面板');
+    await taskPanel.getByLabel('新任务描述').fill('通过界面创建并编辑');
+    await taskPanel.getByLabel('新任务状态').selectOption('in-progress');
+    await taskPanel.getByTestId('task-add-submit').click();
+    const createdTask = taskPanel.locator('[data-testid="task-title"]', { hasText: '验证任务面板' });
+    await createdTask.waitFor();
+    await createdTask.click();
+    await taskPanel.locator('.task-detail').waitFor();
+    assert.match(await taskPanel.innerText(), /通过界面创建并编辑/);
+    assert.match(await taskPanel.innerText(), /最近打开/);
+    await taskPanel.getByLabel('任务状态：验证任务面板').selectOption('review');
+    await page.waitForFunction(() => {
+      const select = document.querySelector('[aria-label="任务状态：验证任务面板"]');
+      return select instanceof HTMLSelectElement && select.value === 'review';
+    });
+    await taskPanel.getByLabel('编辑任务：验证任务面板').click();
+    await taskPanel.getByLabel('编辑任务标题').fill('更新后的任务标题');
+    await taskPanel.getByLabel('编辑任务描述').fill('已编辑');
+    await taskPanel.getByRole('button', { name: '保存' }).click();
+    await taskPanel.locator('[data-testid="task-title"]', { hasText: '更新后的任务标题' }).waitFor();
+    await taskPanel.getByLabel('删除任务：更新后的任务标题').click();
+    await page.locator('.modal-footer').getByRole('button', { name: '删除任务' }).click();
+    await page.waitForFunction(() => !document.querySelector('[data-testid="worktree-tasks"] [data-testid="task-title"]'));
+
     await page.locator('[data-testid="worktree-detail"] button[aria-label="复制工作区路径"]').click();
     assert.equal(await first.app.evaluate(({ clipboard }) => clipboard.readText()), fx.featureWt);
     await page.locator('[data-testid="worktree-detail"] button[aria-label="复制分支名称"]').click();

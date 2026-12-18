@@ -20,6 +20,7 @@ import type {
 import { call, toErrorInfo } from '../lib/api';
 import type { AppErrorInfo } from '../shared/types';
 import { deriveLocalBranch, joinPathPreview, makeFolderName } from '../lib/format';
+import { handleRadioGroupKeyDown } from '../lib/a11y';
 import { AlertBox, Modal } from './Modal';
 
 export interface CreateDialogInitial {
@@ -73,7 +74,7 @@ export function CreateWorktreeModal({
   const [parentDir, setParentDir] = useState(settings.worktreeRoot);
   const [folderName, setFolderName] = useState(initial.folderName ?? '');
   const [folderTouched, setFolderTouched] = useState(Boolean(initial.folderName));
-  const [localTouched, setLocalTouched] = useState(Boolean(initial.localBranch));
+  const [localTouched, setLocalTouched] = useState(false);
 
   const [preview, setPreview] = useState<WorktreePreview | null>(null);
   const [previewLoading, setPreviewLoading] = useState(false);
@@ -360,7 +361,14 @@ export function CreateWorktreeModal({
       <div className="create-dialog">
         <section className="form-section">
           <div className="form-label">创建方式</div>
-          <div className="mode-grid" role="radiogroup" aria-label="创建方式">
+          <div
+            className="mode-grid"
+            role="radiogroup"
+            aria-label="创建方式"
+            onKeyDown={(event) =>
+              handleRadioGroupKeyDown(event, MODE_OPTIONS.map((item) => item.mode), mode, handleMode)
+            }
+          >
             {MODE_OPTIONS.map((option) => {
               const Icon = option.icon;
               const active = mode === option.mode;
@@ -370,6 +378,7 @@ export function CreateWorktreeModal({
                   type="button"
                   role="radio"
                   aria-checked={active}
+                  tabIndex={active ? 0 : -1}
                   className={`mode-card ${active ? 'is-active' : ''}`}
                   onClick={() => handleMode(option.mode)}
                   disabled={submitting}
@@ -533,6 +542,7 @@ export function CreateWorktreeModal({
                   setSubmitError(null);
                 }}
                 placeholder="选择或输入存放目录"
+                aria-label="存放目录"
                 spellCheck={false}
                 disabled={submitting}
                 data-testid="create-parent-dir"
@@ -550,6 +560,7 @@ export function CreateWorktreeModal({
               value={folderName}
               onChange={(event) => handleFolderChange(event.target.value)}
               placeholder="例如 feature-login"
+              aria-label="工作区目录名"
               spellCheck={false}
               disabled={submitting}
               data-testid="create-folder-name"

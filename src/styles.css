@@ -19,8 +19,8 @@
   --border-strong: #c9d3cb;
   --text: #17231c;
   --text-2: #45564b;
-  --text-3: #74837a;
-  --text-4: #9aa79f;
+  --text-3: #586b60;
+  --text-4: #65776c;
 
   --accent: #146c4c;
   --accent-hover: #0e5b3f;
@@ -64,8 +64,8 @@
   --border-strong: #35483b;
   --text: #edf4ef;
   --text-2: #b6c5ba;
-  --text-3: #82968a;
-  --text-4: #627568;
+  --text-3: #9baea1;
+  --text-4: #83978a;
 
   --accent: #45bc85;
   --accent-hover: #5ecf99;
@@ -1873,6 +1873,22 @@ kbd {
   word-break: break-word;
 }
 
+.wt-name-btn {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.wt-name-btn:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
 .wt-path-line {
   display: flex;
   align-items: center;
@@ -3230,6 +3246,208 @@ kbd {
   font-size: 11px;
   color: var(--text-4);
   line-height: 1.6;
+}
+
+/* Worktree task panel */
+.task-section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.task-form,
+.task-edit-form {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface-2);
+}
+
+.task-form input,
+.task-form textarea,
+.task-form select,
+.task-edit-form input,
+.task-edit-form textarea {
+  width: 100%;
+  min-width: 0;
+  padding: 7px 9px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+}
+
+.task-form textarea,
+.task-edit-form textarea {
+  resize: vertical;
+  min-height: 50px;
+}
+
+.task-form-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.task-form-actions select {
+  width: auto;
+  flex: 1;
+}
+
+.task-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.task-item {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  overflow: hidden;
+}
+
+.task-item.is-expanded {
+  border-color: var(--border-strong);
+}
+
+.task-item-main {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 8px 9px;
+  flex-wrap: wrap;
+}
+
+.task-title-btn {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex: 1 1 140px;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+
+.task-title-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.task-status-dot {
+  width: 8px;
+  height: 8px;
+  flex: 0 0 auto;
+  border-radius: 50%;
+  background: var(--text-4);
+}
+
+.task-status-dot.status-in-progress {
+  background: var(--tone-blue);
+}
+
+.task-status-dot.status-review {
+  background: var(--tone-purple);
+}
+
+.task-status-dot.status-completed {
+  background: var(--tone-green);
+}
+
+.task-status-badge.status-in-progress {
+  color: var(--tone-blue);
+  background: var(--tone-blue-bg);
+}
+
+.task-status-badge.status-review {
+  color: var(--tone-purple);
+  background: var(--tone-purple-bg);
+}
+
+.task-status-badge.status-completed {
+  color: var(--tone-green);
+  background: var(--tone-green-bg);
+}
+
+.task-updated {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  color: var(--text-4);
+  font-size: 10.5px;
+  white-space: nowrap;
+}
+
+.task-item-actions {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  margin-left: auto;
+}
+
+.task-item-actions select {
+  max-width: 92px;
+  padding: 3px 4px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text-2);
+  font: inherit;
+  font-size: 10.5px;
+}
+
+.task-detail {
+  padding: 9px 10px 10px;
+  border-top: 1px solid var(--border-soft);
+  color: var(--text-2);
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+.task-detail p {
+  margin: 0 0 7px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.task-timestamps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  color: var(--text-4);
+  font-size: 10.5px;
+}
+
+.task-edit-form {
+  border: 0;
+  border-top: 1px solid var(--border-soft);
+  border-radius: 0;
+  background: var(--surface-2);
+}
+
+.task-loading {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.danger-icon-btn:hover {
+  color: var(--tone-red);
+  border-color: var(--tone-red);
 }
 
 /* ==========================================================================
