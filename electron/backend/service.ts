@@ -190,6 +190,9 @@ function mapFailure(result: GitResult, context: FailureContext, extra?: { branch
       '请先在该工作区切换到其他分支，或删除对应 Worktree 后再删除分支。',
     );
   }
+  if (/is not a working tree|not a valid directory|not a directory/.test(lower) && context === 'removeWorktree') {
+    return new AppError('WORKTREE_NOT_FOUND', '没有找到对应的 Worktree 记录。', detail, '请刷新工作区列表后重试。');
+  }
   if (/not a git repository|this operation must be run in a work tree|not a working tree/.test(lower)) {
     return new AppError(
       context === 'repoCheck' ? 'NOT_A_REPOSITORY' : 'REPOSITORY_UNAVAILABLE',
@@ -214,9 +217,6 @@ function mapFailure(result: GitResult, context: FailureContext, extra?: { branch
   }
   if (/invalid branch name|not a valid branch name|is not a valid branch name/.test(lower)) {
     return new AppError('INVALID_BRANCH', '分支名称不符合 Git 命名规则。', detail, '请使用不含空格、~、^、:、?、*、[、\\ 的名称，并避免以“-”开头或以“.lock”结尾。');
-  }
-  if (/is not a working tree|not a valid directory|not a directory/.test(lower) && context === 'removeWorktree') {
-    return new AppError('WORKTREE_NOT_FOUND', '没有找到对应的 Worktree 记录。', detail, '请刷新工作区列表后重试。');
   }
   if (/permission denied|access is denied|eacces|eperm/.test(lower)) {
     return new AppError('PERMISSION_DENIED', '没有权限修改目标文件或目录。', detail, '请关闭正在占用文件的程序（编辑器、终端等），并检查目录权限后重试。');
@@ -323,6 +323,22 @@ export class AppService {
     }
   }
 
+  private ensureWritable(): void {
+    this.store.assertWritable();
+  }
+
+  private async withRepositoryMutation<T>(repoId: string, operation: () => Promise<T>): Promise<T> {
+    if (this.mutationsInFlight.has(repoId)) {
+      throw new AppError('OPERATION_RUNNING', '该仓库正在执行另一个写操作，请稍候再试。', undefined, '等待当前操作结束后再发起新操作。');
+    }
+    this.mutationsInFlight.add(repoId);
+    try {
+      return await operation();
+    } finally {
+      this.mutationsInFlight.delete(repoId);
+    }
+  }
+
   /* ------------------------------- bootstrap ------------------------------ */
 
   async bootstrap(): Promise<BootstrapData> {
@@ -398,6 +414,7 @@ export class AppService {
   }
 
   async addRepository(inputPath: string): Promise<RepositoryInfo> {
+    this.ensureWritable();
     const started = Date.now();
     const rawTarget = typeof inputPath === 'string' ? inputPath.trim() : '';
     const previewCommand = rawTarget ? formatCommand(['-C', rawTarget, 'rev-parse', '--show-toplevel']) : '';
@@ -416,7 +433,17 @@ export class AppService {
         addedAt: new Date().toISOString(),
       };
       this.store.repositories.push(record);
-      await this.store.persist();
+      try {
+        await this.store.persist();
+      } catch (error) {
+        this.store.repositories = this.store.repositories.filter((item) => item.id !== record.id);
+        throw new AppError(
+          'STATE_WRITE_FAILED',
+          '仓库添加未能写入本地数据文件。',
+          error instanceof Error ? error.message : String(error),
+          '请检查 data 目录的写入权限和磁盘空间，然后重试。',
+        );
+      }
       const repository = await this.refreshRepository(record.id);
       meta.repoId = record.id;
       meta.target = root;
@@ -431,62 +458,86 @@ export class AppService {
   }
 
   async removeRepository(id: string): Promise<boolean> {
-    const started = Date.now();
+    this.ensureWritable();
     const repo = this.ensureStoredRepository(id);
-    const worktreeIds = await this.collectRepositoryWorktreeIds(repo);
-    if (this.store.readOnly) {
-      // Protected mode already has no writable task set; keep the existing non-persisted removal semantics.
-      this.store.repositories = this.store.repositories.filter((item) => item.id !== id);
-      if (this.store.lastRepoId === id) this.store.lastRepoId = null;
-      await this.store.persist();
-    } else {
-      // Repository removal and cleanup of its associated tasks happen in one persisted mutation.
+    return this.withRepositoryMutation(repo.id, async () => {
+      const started = Date.now();
+      const worktreeIds = await this.collectRepositoryWorktreeIds(repo);
+      // The complete worktree set is confirmed before this single persisted mutation.
       await this.store.removeRepositoryAndTasks(id, worktreeIds);
-    }
-    await this.recordLog(
-      { action: 'repo.remove', title: '移除仓库', target: repo.path, repoId: id, cwd: repo.path, command: '从应用列表移除（不删除磁盘上的文件）' },
-      started,
-      { success: true, command: '从应用列表移除（不删除磁盘上的文件）', output: '仓库已从应用列表移除；磁盘上的仓库与 Worktree 文件保持不变。' },
-    );
-    return true;
+      await this.recordLog(
+        { action: 'repo.remove', title: '移除仓库', target: repo.path, repoId: id, cwd: repo.path, command: '从应用列表移除（不删除磁盘上的文件）' },
+        started,
+        { success: true, command: '从应用列表移除（不删除磁盘上的文件）', output: '仓库已从应用列表移除；磁盘上的仓库与 Worktree 文件保持不变。' },
+      );
+      return true;
+    });
   }
 
   async relocateRepository(id: string, newPath: string): Promise<RepositoryInfo> {
-    const started = Date.now();
+    this.ensureWritable();
     const repo = this.ensureStoredRepository(id);
-    const rawTarget = typeof newPath === 'string' ? newPath.trim() : '';
-    const previewCommand = rawTarget ? formatCommand(['-C', rawTarget, 'rev-parse', '--show-toplevel']) : '';
-    const meta: LogMeta = { action: 'repo.relocate', title: '重新定位仓库', target: rawTarget || '(未选择)', repoId: id, cwd: rawTarget || undefined, command: previewCommand };
-    try {
-      this.ensureGit();
-      const root = await this.resolveRepositoryRoot(rawTarget);
-      const duplicate = this.store.repositories.find((item) => item.id !== id && samePath(item.path, root));
-      if (duplicate) {
-        throw new AppError('REPO_EXISTS', `该目录已被仓库“${duplicate.name}”使用。`, root, '请选择另一个目录，或直接切换到已有仓库。');
+    return this.withRepositoryMutation(repo.id, async () => {
+      const started = Date.now();
+      const rawTarget = typeof newPath === 'string' ? newPath.trim() : '';
+      const previewCommand = rawTarget ? formatCommand(['-C', rawTarget, 'rev-parse', '--show-toplevel']) : '';
+      const meta: LogMeta = { action: 'repo.relocate', title: '重新定位仓库', target: rawTarget || '(未选择)', repoId: id, cwd: rawTarget || undefined, command: previewCommand };
+      try {
+        this.ensureGit();
+        const root = await this.resolveRepositoryRoot(rawTarget);
+        const duplicate = this.store.repositories.find((item) => item.id !== id && samePath(item.path, root));
+        if (duplicate) {
+          throw new AppError('REPO_EXISTS', `该目录已被仓库“${duplicate.name}”使用。`, root, '请选择另一个目录，或直接切换到已有仓库。');
+        }
+        if (this.refreshInFlight.has(id)) {
+          this.refreshInFlight.get(id)?.controller.abort();
+          this.refreshInFlight.delete(id);
+        }
+        const previousPath = repo.path;
+        const previousName = repo.name;
+        repo.path = root;
+        repo.name = path.basename(root) || root;
+        try {
+          await this.store.persist();
+        } catch (error) {
+          repo.path = previousPath;
+          repo.name = previousName;
+          throw new AppError(
+            'STATE_WRITE_FAILED',
+            '仓库重新定位未能写入本地数据文件。',
+            error instanceof Error ? error.message : String(error),
+            '请检查 data 目录的写入权限和磁盘空间，然后重试。',
+          );
+        }
+        const repository = await this.refreshRepository(id);
+        meta.target = root;
+        meta.cwd = root;
+        await this.recordLog(meta, started, { success: true, command: previewCommand, output: `仓库已重新定位到 ${root}` });
+        return repository;
+      } catch (error) {
+        const appError = toAppError(error);
+        await this.recordLog(meta, started, { success: false, error: this.formatError(appError) });
+        throw appError;
       }
-      if (this.refreshInFlight.has(id)) {
-        this.refreshInFlight.get(id)?.controller.abort();
-        this.refreshInFlight.delete(id);
-      }
-      repo.path = root;
-      repo.name = path.basename(root) || root;
-      await this.store.persist();
-      const repository = await this.refreshRepository(id);
-      meta.target = root;
-      meta.cwd = root;
-      await this.recordLog(meta, started, { success: true, command: previewCommand, output: `仓库已重新定位到 ${root}` });
-      return repository;
-    } catch (error) {
-      const appError = toAppError(error);
-      await this.recordLog(meta, started, { success: false, error: this.formatError(appError) });
-      throw appError;
-    }
+    });
   }
 
   async setLastRepository(id: string | null): Promise<boolean> {
+    this.ensureWritable();
     if (id !== null && !this.store.getRepository(id)) return false;
+    const previous = this.store.lastRepoId;
     this.store.lastRepoId = id;
-    await this.store.persist();
+    try {
+      await this.store.persist();
+    } catch (error) {
+      this.store.lastRepoId = previous;
+      throw new AppError(
+        'STATE_WRITE_FAILED',
+        '上次仓库状态未能写入本地数据文件。',
+        error instanceof Error ? error.message : String(error),
+        '请检查 data 目录的写入权限和磁盘空间，然后重试。',
+      );
+    }
     return true;
   }
 
@@ -525,20 +576,25 @@ export class AppService {
       try {
         return await this.refreshRepository(id);
       } catch (error) {
-        const stored = this.ensureStoredRepository(id);
+        const stored = this.store.getRepository(id);
+        // The repository may have been removed while this refresh was queued.
+        if (!stored) return null;
         return this.placeholderRepository(stored, true, toAppError(error));
       }
     });
-    return results;
+    return results.filter((item): item is RepositoryInfo => item !== null);
   }
 
   cancelQueries(): number {
     let count = 0;
-    for (const entry of this.refreshInFlight.values()) {
+    for (const [id, entry] of [...this.refreshInFlight]) {
       if (!entry.controller.signal.aborted) {
         entry.controller.abort();
         count += 1;
       }
+      // Detach the cancelled scan so an immediate refresh starts a fresh one instead of
+      // joining a promise that is already doomed to reject with CANCELLED.
+      this.refreshInFlight.delete(id);
     }
     for (const controller of this.branchQueryControllers) {
       if (!controller.signal.aborted) {
@@ -565,6 +621,7 @@ export class AppService {
     try {
       stat = await fs.promises.stat(stored.path);
     } catch {
+      if (signal.aborted) throw cancelledError();
       return {
         ...base,
         missing: true,
@@ -573,6 +630,7 @@ export class AppService {
       };
     }
     if (!stat.isDirectory()) {
+      if (signal.aborted) throw cancelledError();
       return {
         ...base,
         missing: true,
@@ -900,6 +958,7 @@ export class AppService {
   /* ----------------------------- worktree create -------------------------- */
 
   async createWorktree(input: CreateWorktreeInput): Promise<RepositoryInfo> {
+    this.ensureWritable();
     this.ensureGit();
     const repo = this.ensureStoredRepository(requireString(input?.repoId, 'repoId'));
     const started = Date.now();
@@ -965,6 +1024,7 @@ export class AppService {
   /* ----------------------------- worktree remove -------------------------- */
 
   async removeWorktree(input: DeleteWorktreeInput): Promise<RepositoryInfo> {
+    this.ensureWritable();
     this.ensureGit();
     const repo = this.ensureStoredRepository(requireString(input?.repoId, 'repoId'));
     const requestedPath = requireString(input?.path, 'path');
@@ -1057,6 +1117,7 @@ export class AppService {
   }
 
   async pruneWorktrees(repoId: string): Promise<PruneResult> {
+    this.ensureWritable();
     this.ensureGit();
     const repo = this.ensureStoredRepository(requireString(repoId, 'repoId'));
     const started = Date.now();
@@ -1075,37 +1136,30 @@ export class AppService {
     this.mutationsInFlight.add(repo.id);
     try {
       const rawList = await this.getRawWorktrees(repo.path, 'prune');
-      const stale = rawList
-        .filter((item) => {
-          try {
-            return !fs.statSync(item.path).isDirectory();
-          } catch {
-            return true;
-          }
-        })
-        .map((item) => ({ raw: item, worktreeId: this.worktreeIdFor(repo.id, item.path) }));
       const output = await this.logged(meta, started, async () => {
         const result = await this.runner.run(args, { timeoutMs: 30_000 });
         if (!result.ok) throw mapFailure(result, 'prune');
         return { data: combineOutput(result), result };
       });
-      // Git prune succeeded. Confirm from a fresh worktree list which stale records were actually
-      // removed (locked/prunable records may survive). If that scan fails, skip cleanup entirely.
+      // Git prune succeeded. The exact removals are the difference between the two worktree
+      // lists, which also covers records pruned without a missing directory (for example a
+      // broken .git pointer). If the post-prune scan fails, skip cleanup entirely.
       let afterPrune: RawWorktree[] | null = null;
       try {
         afterPrune = await this.getRawWorktrees(repo.path, 'prune');
       } catch {
         afterPrune = null;
       }
+      let removedCount = 0;
       if (afterPrune) {
-        const removedIds = stale
-          .filter((entry) => !afterPrune.some((after) => samePath(after.path, entry.raw.path)))
-          .map((entry) => entry.worktreeId);
+        const removed = rawList.filter((before) => !afterPrune.some((after) => samePath(after.path, before.path)));
+        removedCount = removed.length;
+        const removedIds = removed.map((item) => this.worktreeIdFor(repo.id, item.path));
         await this.clearTasksForWorktrees(removedIds);
       }
       const repository = await this.refreshAfterMutation(repo.id);
       return {
-        removed: stale.length,
+        removed: removedCount,
         output: output || '没有需要清理的失效记录。',
         repository,
       };
@@ -1199,6 +1253,7 @@ export class AppService {
   }
 
   async createBranch(input: CreateBranchInput): Promise<BranchList> {
+    this.ensureWritable();
     this.ensureGit();
     const repo = this.ensureStoredRepository(requireString(input?.repoId, 'repoId'));
     const name = requireString(input?.name, 'name');
@@ -1256,6 +1311,7 @@ export class AppService {
   }
 
   async deleteBranch(input: DeleteBranchInput): Promise<BranchList> {
+    this.ensureWritable();
     this.ensureGit();
     const repo = this.ensureStoredRepository(requireString(input?.repoId, 'repoId'));
     const name = requireString(input?.name, 'name');
@@ -1311,6 +1367,7 @@ export class AppService {
   }
 
   async renameBranch(input: RenameBranchInput): Promise<BranchList> {
+    this.ensureWritable();
     this.ensureGit();
     const repo = this.ensureStoredRepository(requireString(input?.repoId, 'repoId'));
     const oldName = requireString(input?.oldName, 'oldName');
@@ -1355,6 +1412,7 @@ export class AppService {
   }
 
   async trackBranch(input: TrackBranchInput): Promise<BranchList> {
+    this.ensureWritable();
     this.ensureGit();
     const repo = this.ensureStoredRepository(requireString(input?.repoId, 'repoId'));
     const remoteRef = requireString(input?.remoteRef, 'remoteRef').replace(/^refs\/remotes\//, '');
@@ -1391,6 +1449,7 @@ export class AppService {
   }
 
   async switchWorktreeBranch(input: SwitchBranchInput): Promise<RepositoryInfo> {
+    this.ensureWritable();
     this.ensureGit();
     const repo = this.ensureStoredRepository(requireString(input?.repoId, 'repoId'));
     const worktreePath = requireString(input?.worktreePath, 'worktreePath');
@@ -1471,6 +1530,7 @@ export class AppService {
   }
 
   async createTask(input: CreateWorktreeTaskInput): Promise<WorktreeTask> {
+    this.ensureWritable();
     if (!input || typeof input !== 'object' || Array.isArray(input)) {
       throw new AppError('INVALID_TASK_INPUT', '创建任务时缺少有效的参数。');
     }
@@ -1481,48 +1541,75 @@ export class AppService {
     const status = input.status === undefined ? 'todo' : requireTaskStatus(input.status);
 
     // A task may only be attached to a worktree that Git still reports for the repository.
+    // Only one `git worktree list` query is needed here; a full repository refresh would run
+    // status/log for every worktree just to validate a single ID.
     const storedRepo = this.ensureStoredRepository(repoId);
-    let repository: RepositoryInfo;
-    try {
-      repository = await this.refreshRepository(storedRepo.id);
-    } catch (error) {
-      throw toAppError(error);
-    }
-    if (repository.missing || repository.error) {
-      throw new AppError(
-        'REPOSITORY_UNAVAILABLE',
-        '仓库当前不可访问，无法验证 Worktree 是否存在，任务未创建。',
-        repository.error,
-        repository.errorSolution ?? '请刷新仓库或重新选择目录后再试。',
-      );
-    }
-    const worktree = repository.worktrees.find((item) => item.id === worktreeId);
-    if (!worktree) {
-      throw new AppError('WORKTREE_NOT_FOUND', '找不到指定的 Worktree，无法创建任务。', worktreeId, '请刷新工作区列表后重试。');
-    }
-    if (worktree.missing) {
-      throw new AppError(
-        'WORKTREE_MISSING',
-        '指定的 Worktree 目录已不存在，无法创建任务。',
-        worktree.path,
-        '请刷新工作区列表，或清理失效记录后再试。',
-      );
-    }
+    return this.withRepositoryMutation(storedRepo.id, async () => {
+      this.ensureGit();
+      let repoStat: fs.Stats;
+      try {
+        repoStat = await fs.promises.stat(storedRepo.path);
+      } catch {
+        throw new AppError('REPOSITORY_UNAVAILABLE', '仓库目录不存在，无法验证 Worktree 是否存在，任务未创建。', storedRepo.path, '请刷新仓库或重新选择目录后再试。');
+      }
+      if (!repoStat.isDirectory()) {
+        throw new AppError('REPOSITORY_UNAVAILABLE', '仓库路径不再是一个文件夹，无法验证 Worktree 是否存在，任务未创建。', storedRepo.path, '请刷新仓库或重新选择目录后再试。');
+      }
+      let rawWorktrees: RawWorktree[];
+      try {
+        rawWorktrees = await this.getRawWorktrees(storedRepo.path, 'generic');
+      } catch (error) {
+        const appError = toAppError(error);
+        throw new AppError(
+          'REPOSITORY_UNAVAILABLE',
+          '仓库当前不可访问，无法验证 Worktree 是否存在，任务未创建。',
+          [appError.message, appError.detail].filter(Boolean).join('\n'),
+          appError.solution ?? '请刷新仓库或重新选择目录后再试。',
+        );
+      }
+      if (rawWorktrees.length === 0) {
+        throw new AppError('REPOSITORY_UNAVAILABLE', 'Git 没有返回任何工作区信息，仓库可能已损坏。', storedRepo.path, '请在终端中运行 git worktree list 检查仓库状态。');
+      }
+      const matchingWorktree = rawWorktrees
+        .map((raw) => {
+          const normalizedPath = canonicalPath(raw.path);
+          return { path: normalizedPath, id: this.worktreeIdFor(storedRepo.id, normalizedPath) };
+        })
+        .find((item) => item.id === worktreeId);
+      if (!matchingWorktree) {
+        throw new AppError('WORKTREE_NOT_FOUND', '找不到指定的 Worktree，无法创建任务。', worktreeId, '请刷新工作区列表后重试。');
+      }
+      let worktreeIsDirectory = false;
+      try {
+        worktreeIsDirectory = (await fs.promises.stat(matchingWorktree.path)).isDirectory();
+      } catch {
+        worktreeIsDirectory = false;
+      }
+      if (!worktreeIsDirectory) {
+        throw new AppError(
+          'WORKTREE_MISSING',
+          '指定的 Worktree 目录已不存在，无法创建任务。',
+          matchingWorktree.path,
+          '请刷新工作区列表，或清理失效记录后再试。',
+        );
+      }
 
-    const now = new Date().toISOString();
-    return this.store.addTask({
-      id: randomUUID(),
-      worktreeId,
-      title,
-      description,
-      status,
-      createdAt: now,
-      updatedAt: now,
-      lastOpenedAt: null,
+      const now = new Date().toISOString();
+      return this.store.addTask({
+        id: randomUUID(),
+        worktreeId,
+        title,
+        description,
+        status,
+        createdAt: now,
+        updatedAt: now,
+        lastOpenedAt: null,
+      });
     });
   }
 
   async updateTask(taskId: string, input: UpdateWorktreeTaskInput): Promise<WorktreeTask> {
+    this.ensureWritable();
     const id = requireString(taskId, 'taskId');
     if (!input || typeof input !== 'object' || Array.isArray(input)) {
       throw new AppError('INVALID_TASK_UPDATE', '任务更新内容格式不正确。');
@@ -1571,18 +1658,21 @@ export class AppService {
   }
 
   async updateTaskStatus(taskId: string, status: WorktreeTaskStatus): Promise<WorktreeTask> {
+    this.ensureWritable();
     const id = requireString(taskId, 'taskId');
     const nextStatus = requireTaskStatus(status);
     return this.store.updateTask(id, { status: nextStatus, updatedAt: new Date().toISOString() });
   }
 
   async deleteTask(taskId: string): Promise<boolean> {
+    this.ensureWritable();
     const id = requireString(taskId, 'taskId');
     return this.store.deleteTask(id);
   }
 
   /** Mark that a specific task's detail view was opened; title/description/status timestamps stay untouched. */
   async markTaskOpened(taskId: string): Promise<WorktreeTask> {
+    this.ensureWritable();
     const id = requireString(taskId, 'taskId');
     return this.store.updateTask(id, { lastOpenedAt: new Date().toISOString() });
   }
@@ -1635,6 +1725,7 @@ export class AppService {
   }
 
   async clearLogs(): Promise<OperationLog[]> {
+    this.ensureWritable();
     await this.store.clearLogs();
     return [];
   }
@@ -1642,6 +1733,7 @@ export class AppService {
   /* ------------------------------ settings -------------------------------- */
 
   async updateSettings(patch: Partial<AppSettings>): Promise<AppSettings> {
+    this.ensureWritable();
     if (!patch || typeof patch !== 'object') throw new AppError('INVALID_INPUT', '设置内容格式不正确。');
     const next: AppSettings = { ...this.store.settings };
     if (typeof patch.worktreeRoot === 'string') {
@@ -1677,14 +1769,37 @@ export class AppService {
     for (const key of ['refreshOnStartup', 'autoRefresh', 'autoLoadLastRepo'] as const) {
       if (typeof patch[key] === 'boolean') next[key] = Boolean(patch[key]);
     }
+    const previous = this.store.settings;
     this.store.settings = next;
-    await this.store.persist();
+    try {
+      await this.store.persist();
+    } catch (error) {
+      this.store.settings = previous;
+      throw new AppError(
+        'STATE_WRITE_FAILED',
+        '设置未能写入本地数据文件。',
+        error instanceof Error ? error.message : String(error),
+        '请检查 data 目录的写入权限和磁盘空间，然后重试。',
+      );
+    }
     return next;
   }
 
   async resetSettings(): Promise<AppSettings> {
+    this.ensureWritable();
+    const previous = this.store.settings;
     this.store.settings = { ...this.store.defaultSettings };
-    await this.store.persist();
+    try {
+      await this.store.persist();
+    } catch (error) {
+      this.store.settings = previous;
+      throw new AppError(
+        'STATE_WRITE_FAILED',
+        '默认设置未能写入本地数据文件。',
+        error instanceof Error ? error.message : String(error),
+        '请检查 data 目录的写入权限和磁盘空间，然后重试。',
+      );
+    }
     return this.store.settings;
   }
 

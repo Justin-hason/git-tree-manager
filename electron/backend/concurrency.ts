@@ -15,6 +15,8 @@ export async function mapWithConcurrency<T, R>(
   const results = new Array<R>(items.length);
   let nextIndex = 0;
   let failed = false;
+  let firstError: unknown;
+  let hasError = false;
 
   async function worker(): Promise<void> {
     while (true) {
@@ -26,11 +28,16 @@ export async function mapWithConcurrency<T, R>(
         results[index] = await mapper(items[index], index);
       } catch (error) {
         failed = true;
-        throw error;
+        if (!hasError) {
+          hasError = true;
+          firstError = error;
+        }
+        return;
       }
     }
   }
 
   await Promise.all(Array.from({ length: limit }, () => worker()));
+  if (hasError) throw firstError;
   return results;
 }

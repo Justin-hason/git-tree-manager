@@ -61,6 +61,8 @@ export class Store {
   loadWarning: string | null = null;
 
   private writeChain: Promise<void> = Promise.resolve();
+  /** Serializes task mutations so failed writes can restore a consistent in-memory snapshot. */
+  private taskMutationChain: Promise<void> = Promise.resolve();
   /** Per-worktree task metadata. Kept private; callers only receive copies. */
   private taskRecords: WorktreeTask[] = [];
 
@@ -117,8 +119,15 @@ export class Store {
     let raw: string;
     try {
       raw = await fs.promises.readFile(this.statePath, 'utf8');
-    } catch {
-      return; // First launch: keep default in-memory state.
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException | undefined)?.code === 'ENOENT') {
+        return; // First launch: keep default in-memory state.
+      }
+      // Any other read failure must never be mistaken for a first launch: protect the file.
+      this.resetInMemoryState();
+      this.readOnly = true;
+      this.loadWarning = `无法读取本地数据文件（${error instanceof Error ? error.message : String(error)}）。为保护原始文件，本次会话以只读保护模式运行，原文件保持不变：${this.statePath}`;
+      return;
     }
 
     let parsed: unknown;
@@ -191,6 +200,7 @@ export class Store {
   }
 
   async addLog(log: OperationLog): Promise<void> {
+    if (this.readOnly) return;
     this.logs.unshift(log);
     if (this.logs.length > MAX_LOGS) this.logs.length = MAX_LOGS;
     await this.persist().catch(() => undefined);
@@ -212,27 +222,42 @@ export class Store {
     return this.taskRecords.map(cloneTask);
   }
 
-  private assertTaskWritable(): void {
+  /** Guard entry points that would otherwise silently mutate only the in-memory state. */
+  assertWritable(): void {
     if (!this.readOnly) return;
     throw new AppError(
       'STATE_READ_ONLY',
-      '本地数据文件处于只读保护模式，无法修改任务。',
+      '本地数据文件处于只读保护模式，无法修改数据。',
       this.loadWarning ?? '数据文件需要迁移或来自更新版本，原始文件保持不变。',
       '请先备份并处理 data/state.json（升级 GitTree 或修复数据文件），然后重新启动应用。',
     );
   }
 
-  private async persistTaskChange(): Promise<void> {
+  private stateWriteError(error: unknown, message = '任务变更未能写入本地数据文件。'): AppError {
+    return new AppError(
+      'STATE_WRITE_FAILED',
+      message,
+      error instanceof Error ? error.message : String(error),
+      '请检查 data 目录的写入权限和磁盘空间，然后重试。',
+    );
+  }
+
+  private async persistTaskChange(rollback: () => void): Promise<void> {
     try {
       await this.persist();
     } catch (error) {
-      throw new AppError(
-        'STATE_WRITE_FAILED',
-        '任务变更未能写入本地数据文件。',
-        error instanceof Error ? error.message : String(error),
-        '请检查 data 目录的写入权限和磁盘空间，然后重试。',
-      );
+      rollback();
+      throw this.stateWriteError(error);
     }
+  }
+
+  private enqueueTaskMutation<T>(operation: () => Promise<T>): Promise<T> {
+    const result = this.taskMutationChain.then(operation, operation);
+    this.taskMutationChain = result.then(
+      () => undefined,
+      () => undefined,
+    );
+    return result;
   }
 
   /** Return copies of all tasks attached to one worktree (insertion order). */
@@ -247,80 +272,103 @@ export class Store {
   }
 
   /** Add a new task. IDs are unique across all worktrees and repositories. */
-  async addTask(task: WorktreeTask): Promise<WorktreeTask> {
-    this.assertTaskWritable();
-    if (!task || typeof task !== 'object' || typeof task.id !== 'string' || !task.id || typeof task.worktreeId !== 'string' || !task.worktreeId) {
-      throw new AppError('INVALID_TASK', '任务数据格式不正确：必须包含非空的 id 与 worktreeId。');
-    }
-    if (this.taskRecords.some((item) => item.id === task.id)) {
-      throw new AppError('TASK_ALREADY_EXISTS', `任务“${task.id}”已经存在，不能重复创建。`, task.id);
-    }
-    const stored = cloneTask(task);
-    this.taskRecords.push(stored);
-    await this.persistTaskChange();
-    return cloneTask(stored);
+  addTask(task: WorktreeTask): Promise<WorktreeTask> {
+    return this.enqueueTaskMutation(async () => {
+      this.assertWritable();
+      if (!task || typeof task !== 'object' || typeof task.id !== 'string' || !task.id || typeof task.worktreeId !== 'string' || !task.worktreeId) {
+        throw new AppError('INVALID_TASK', '任务数据格式不正确：必须包含非空的 id 与 worktreeId。');
+      }
+      if (this.taskRecords.some((item) => item.id === task.id)) {
+        throw new AppError('TASK_ALREADY_EXISTS', `任务“${task.id}”已经存在，不能重复创建。`, task.id);
+      }
+      const stored = cloneTask(task);
+      const before = this.taskRecords;
+      this.taskRecords = [...before, stored];
+      await this.persistTaskChange(() => {
+        this.taskRecords = before;
+      });
+      return cloneTask(stored);
+    });
   }
 
   /**
    * Apply an allow-listed patch to a task. AppService owns business validation and timestamps;
    * the Store only guarantees immutable identity fields, unique IDs and copy isolation.
    */
-  async updateTask(taskId: string, patch: WorktreeTaskPatch): Promise<WorktreeTask> {
-    this.assertTaskWritable();
-    if (!patch || typeof patch !== 'object' || Array.isArray(patch)) {
-      throw new AppError('INVALID_TASK_PATCH', '任务更新内容格式不正确。');
-    }
-    const keys = Object.keys(patch);
-    for (const key of keys) {
-      if (!TASK_PATCH_KEYS.has(key)) {
-        throw new AppError(
-          'TASK_FIELD_NOT_EDITABLE',
-          '禁止修改任务 ID、Worktree ID、创建时间或其它系统字段。',
-          `不允许更新的字段：${key}`,
-        );
+  updateTask(taskId: string, patch: WorktreeTaskPatch): Promise<WorktreeTask> {
+    return this.enqueueTaskMutation(async () => {
+      this.assertWritable();
+      if (!patch || typeof patch !== 'object' || Array.isArray(patch)) {
+        throw new AppError('INVALID_TASK_PATCH', '任务更新内容格式不正确。');
       }
-    }
-    if (keys.length === 0) {
-      throw new AppError('INVALID_TASK_PATCH', '没有提供可更新的任务字段。');
-    }
-    const index = this.taskRecords.findIndex((item) => item.id === taskId);
-    if (index === -1) {
-      throw new AppError('TASK_NOT_FOUND', '找不到指定的任务，它可能已经被删除。', taskId, '请刷新任务列表后重试。');
-    }
-    const current = this.taskRecords[index];
-    const updated: WorktreeTask = { ...current };
-    if ('title' in patch && patch.title !== undefined) updated.title = patch.title;
-    if ('description' in patch && patch.description !== undefined) updated.description = patch.description;
-    if ('status' in patch && patch.status !== undefined) updated.status = patch.status;
-    if ('updatedAt' in patch && patch.updatedAt !== undefined) updated.updatedAt = patch.updatedAt;
-    if ('lastOpenedAt' in patch && patch.lastOpenedAt !== undefined) updated.lastOpenedAt = patch.lastOpenedAt;
-    this.taskRecords[index] = cloneTask(updated);
-    await this.persistTaskChange();
-    return cloneTask(updated);
+      const keys = Object.keys(patch);
+      for (const key of keys) {
+        if (!TASK_PATCH_KEYS.has(key)) {
+          throw new AppError(
+            'TASK_FIELD_NOT_EDITABLE',
+            '禁止修改任务 ID、Worktree ID、创建时间或其它系统字段。',
+            `不允许更新的字段：${key}`,
+          );
+        }
+      }
+      if (keys.length === 0) {
+        throw new AppError('INVALID_TASK_PATCH', '没有提供可更新的任务字段。');
+      }
+      const index = this.taskRecords.findIndex((item) => item.id === taskId);
+      if (index === -1) {
+        throw new AppError('TASK_NOT_FOUND', '找不到指定的任务，它可能已经被删除。', taskId, '请刷新任务列表后重试。');
+      }
+      const current = this.taskRecords[index];
+      const updated: WorktreeTask = { ...current };
+      if ('title' in patch && patch.title !== undefined) updated.title = patch.title;
+      if ('description' in patch && patch.description !== undefined) updated.description = patch.description;
+      if ('status' in patch && patch.status !== undefined) updated.status = patch.status;
+      if ('updatedAt' in patch && patch.updatedAt !== undefined) updated.updatedAt = patch.updatedAt;
+      if ('lastOpenedAt' in patch && patch.lastOpenedAt !== undefined) updated.lastOpenedAt = patch.lastOpenedAt;
+      const before = this.taskRecords;
+      const next = before.slice();
+      next[index] = cloneTask(updated);
+      this.taskRecords = next;
+      await this.persistTaskChange(() => {
+        this.taskRecords = before;
+      });
+      return cloneTask(updated);
+    });
   }
 
   /** Delete one task; throws TASK_NOT_FOUND when it does not exist. */
-  async deleteTask(taskId: string): Promise<boolean> {
-    this.assertTaskWritable();
-    const index = this.taskRecords.findIndex((item) => item.id === taskId);
-    if (index === -1) {
-      throw new AppError('TASK_NOT_FOUND', '找不到指定的任务，它可能已经被删除。', taskId, '请刷新任务列表后重试。');
-    }
-    this.taskRecords.splice(index, 1);
-    await this.persistTaskChange();
-    return true;
+  deleteTask(taskId: string): Promise<boolean> {
+    return this.enqueueTaskMutation(async () => {
+      this.assertWritable();
+      const index = this.taskRecords.findIndex((item) => item.id === taskId);
+      if (index === -1) {
+        throw new AppError('TASK_NOT_FOUND', '找不到指定的任务，它可能已经被删除。', taskId, '请刷新任务列表后重试。');
+      }
+      const before = this.taskRecords;
+      this.taskRecords = before.filter((item) => item.id !== taskId);
+      await this.persistTaskChange(() => {
+        this.taskRecords = before;
+      });
+      return true;
+    });
   }
 
   /** Delete every task attached to the given worktree IDs in one persisted mutation. */
-  async deleteTasksByWorktrees(worktreeIds: readonly string[]): Promise<number> {
-    this.assertTaskWritable();
-    const ids = new Set(worktreeIds);
-    if (ids.size === 0) return 0;
-    const before = this.taskRecords.length;
-    this.taskRecords = this.taskRecords.filter((task) => !ids.has(task.worktreeId));
-    const removed = before - this.taskRecords.length;
-    if (removed > 0) await this.persistTaskChange();
-    return removed;
+  deleteTasksByWorktrees(worktreeIds: readonly string[]): Promise<number> {
+    return this.enqueueTaskMutation(async () => {
+      this.assertWritable();
+      const ids = new Set(worktreeIds);
+      if (ids.size === 0) return 0;
+      const before = this.taskRecords;
+      const next = before.filter((task) => !ids.has(task.worktreeId));
+      const removed = before.length - next.length;
+      if (removed === 0) return 0;
+      this.taskRecords = next;
+      await this.persistTaskChange(() => {
+        this.taskRecords = before;
+      });
+      return removed;
+    });
   }
 
   /** Delete all tasks attached to one worktree and return how many were removed. */
@@ -332,28 +380,33 @@ export class Store {
    * Remove a repository record and all tasks of its worktrees in a single atomic write.
    * Used by AppService.removeRepository so repository removal and task cleanup stay consistent.
    */
-  async removeRepositoryAndTasks(
+  removeRepositoryAndTasks(
     repositoryId: string,
     worktreeIds: readonly string[],
   ): Promise<{ repositoryRemoved: boolean; removedTasks: number }> {
-    this.assertTaskWritable();
-    const ids = new Set(worktreeIds);
-    const repositoryIndex = this.repositories.findIndex((repo) => repo.id === repositoryId);
-    const tasksBefore = this.taskRecords.length;
-    if (repositoryIndex !== -1) this.repositories.splice(repositoryIndex, 1);
-    if (this.lastRepoId === repositoryId) this.lastRepoId = null;
-    this.taskRecords = this.taskRecords.filter((task) => !ids.has(task.worktreeId));
-    const removedTasks = tasksBefore - this.taskRecords.length;
-    try {
-      await this.persist();
-    } catch (error) {
-      throw new AppError(
-        'STATE_WRITE_FAILED',
-        '移除仓库时未能写入本地数据文件。',
-        error instanceof Error ? error.message : String(error),
-        '请检查 data 目录的写入权限和磁盘空间后重试。',
-      );
-    }
-    return { repositoryRemoved: repositoryIndex !== -1, removedTasks };
+    return this.enqueueTaskMutation(async () => {
+      this.assertWritable();
+      const ids = new Set(worktreeIds);
+      const repositoriesBefore = this.repositories;
+      const tasksBefore = this.taskRecords;
+      const lastRepoBefore = this.lastRepoId;
+      const nextRepositories = repositoriesBefore.filter((repo) => repo.id !== repositoryId);
+      const nextTasks = tasksBefore.filter((task) => !ids.has(task.worktreeId));
+      this.repositories = nextRepositories;
+      this.lastRepoId = lastRepoBefore === repositoryId ? null : lastRepoBefore;
+      this.taskRecords = nextTasks;
+      try {
+        await this.persist();
+      } catch (error) {
+        this.repositories = repositoriesBefore;
+        this.lastRepoId = lastRepoBefore;
+        this.taskRecords = tasksBefore;
+        throw this.stateWriteError(error, '移除仓库时未能写入本地数据文件。');
+      }
+      return {
+        repositoryRemoved: repositoriesBefore.length !== nextRepositories.length,
+        removedTasks: tasksBefore.length - nextTasks.length,
+      };
+    });
   }
 }

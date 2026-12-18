@@ -377,6 +377,17 @@ test('GitTree backend: repositories, worktrees, branches, safety and persistence
     assert.equal(service.cancelQueries(), 0);
   });
 
+  await t.test('a cancelled repository refresh can be restarted immediately', async () => {
+    const first = service.refreshRepository(state.repoId);
+    const cancelled = service.cancelQueries();
+    assert.ok(cancelled >= 1);
+    const second = service.refreshRepository(state.repoId);
+    await assert.rejects(first, expectCode('CANCELLED'));
+    const repository = await second;
+    assert.equal(repository.id, state.repoId);
+    assert.ok(repository.worktrees.length > 0);
+  });
+
   await t.test('switching branches respects dirtiness and branch occupancy', async () => {
     await assert.rejects(
       service.switchWorktreeBranch({ repoId: state.repoId, worktreePath: state.featureWt, branch: 'switch-target' }),
@@ -657,6 +668,23 @@ test('GitTree hardening: concurrency, IPC validation, navigation and state migra
       /boom/,
     );
     assert.ok(started <= 3, `a failing worker should stop new work, started=${started}`);
+  });
+
+  await t.test('mapWithConcurrency waits for in-flight work before rejecting', async () => {
+    let finished = 0;
+    await assert.rejects(
+      mapWithConcurrency([1, 2], 2, async (item) => {
+        if (item === 1) {
+          await new Promise((resolve) => setTimeout(resolve, 5));
+          throw new Error('boom');
+        }
+        await new Promise((resolve) => setTimeout(resolve, 25));
+        finished += 1;
+        return item;
+      }),
+      /boom/,
+    );
+    assert.equal(finished, 1);
   });
 
   await t.test('refreshAll limits multi-repository scanning to 2 concurrent tasks', async () => {
@@ -1216,6 +1244,82 @@ test('GitTree hardening: concurrency, IPC validation, navigation and state migra
     }
   });
 
+  await t.test('state read failures other than ENOENT enter read-only protection', async () => {
+    const dir = path.join(runRoot, 'hardening', 'state-read-error');
+    const statePath = path.join(dir, 'state.json');
+    fs.mkdirSync(statePath, { recursive: true });
+    const markerPath = path.join(statePath, 'keep.txt');
+    write(markerPath, 'keep');
+    const store = new Store(dir);
+    await store.load();
+    assert.equal(store.readOnly, true);
+    assert.match(store.loadWarning ?? '', /无法读取本地数据文件/);
+    assert.match(store.loadWarning ?? '', /原文件保持不变/);
+    assert.deepEqual(store.tasks, []);
+    await assert.rejects(
+      store.addTask({
+        id: 'readonly-read-error',
+        worktreeId: 'worktree-read-error',
+        title: '不应写入',
+        description: '',
+        status: 'todo',
+        createdAt: '2026-12-18T00:00:00.000Z',
+        updatedAt: '2026-12-18T00:00:00.000Z',
+        lastOpenedAt: null,
+      }),
+      expectCode('STATE_READ_ONLY'),
+    );
+    await store.persist();
+    assert.equal(fs.readFileSync(markerPath, 'utf8'), 'keep');
+    assert.equal(fs.statSync(statePath).isDirectory(), true);
+  });
+
+  await t.test('failed task persistence rolls back in-memory add, update and delete', async () => {
+    const dir = path.join(runRoot, 'hardening', 'task-write-failure');
+    fs.mkdirSync(dir, { recursive: true });
+    const store = new Store(dir);
+    await store.load();
+    const baseTask: WorktreeTask = {
+      id: 'task-write-failure',
+      worktreeId: 'worktree-write-failure',
+      title: '原始标题',
+      description: '',
+      status: 'todo',
+      createdAt: '2026-12-18T00:00:00.000Z',
+      updatedAt: '2026-12-18T00:00:00.000Z',
+      lastOpenedAt: null,
+    };
+    const added = await store.addTask(baseTask);
+    const statePath = path.join(dir, 'state.json');
+    const savedCopy = path.join(dir, 'state.before-failure.json');
+    fs.renameSync(statePath, savedCopy);
+    // A directory at state.json makes the atomic rename fail deterministically on every platform.
+    fs.mkdirSync(statePath);
+
+    await assert.rejects(
+      store.addTask({ ...baseTask, id: 'task-should-rollback', title: '应回滚' }),
+      expectCode('STATE_WRITE_FAILED'),
+    );
+    assert.deepEqual(store.tasks, [added]);
+    await assert.rejects(store.updateTask(baseTask.id, { title: '不应生效' }), expectCode('STATE_WRITE_FAILED'));
+    assert.deepEqual(store.getTaskById(baseTask.id), added);
+    await assert.rejects(store.deleteTask(baseTask.id), expectCode('STATE_WRITE_FAILED'));
+    assert.deepEqual(store.getTaskById(baseTask.id), added);
+
+    fs.rmdirSync(statePath);
+    try {
+      fs.unlinkSync(`${statePath}.${process.pid}.tmp`);
+    } catch {
+      // The failed rename may or may not have left a temporary file behind.
+    }
+    await store.persist();
+    const reloaded = new Store(dir);
+    await reloaded.load();
+    assert.equal(reloaded.readOnly, false);
+    assert.deepEqual(reloaded.tasks, [added]);
+    assert.equal(fs.existsSync(savedCopy), true);
+  });
+
   await t.test('future schema versions and failed migrations keep the original file untouched', async () => {
     const defaults = createDefaultSettings(path.join(runRoot, 'migration-defaults'));
     const futureState = {
@@ -1694,6 +1798,16 @@ test('GitTree v1.2 task management backend', async (t) => {
     await assert.rejects(readonlyService.updateTaskStatus(sampleTask.id, 'review'), expectCode('STATE_READ_ONLY'));
     await assert.rejects(readonlyService.deleteTask(sampleTask.id), expectCode('STATE_READ_ONLY'));
     await assert.rejects(readonlyService.markTaskOpened(sampleTask.id), expectCode('STATE_READ_ONLY'));
+    const readonlySettings = structuredClone(readonlyService.store.settings);
+    await assert.rejects(readonlyService.updateSettings({ theme: 'dark' }), expectCode('STATE_READ_ONLY'));
+    await assert.rejects(readonlyService.resetSettings(), expectCode('STATE_READ_ONLY'));
+    await assert.rejects(readonlyService.clearLogs(), expectCode('STATE_READ_ONLY'));
+    await assert.rejects(readonlyService.addRepository(readonlyDir), expectCode('STATE_READ_ONLY'));
+    await assert.rejects(readonlyService.setLastRepository(null), expectCode('STATE_READ_ONLY'));
+    await assert.rejects(readonlyService.removeRepository('missing-repo'), expectCode('STATE_READ_ONLY'));
+    assert.deepEqual(readonlyService.store.settings, readonlySettings);
+    assert.deepEqual(readonlyService.store.logs, []);
+    assert.equal(readonlyService.store.lastRepoId, null);
     assert.equal(fs.readFileSync(readonlyPath, 'utf8'), originalRaw);
   });
 
@@ -1789,6 +1903,7 @@ test('GitTree v1.2 task management backend', async (t) => {
 
     // First prune: the unlocked missing worktree is removed, the locked one survives.
     const firstPrune = await service.pruneWorktrees(repoId);
+    assert.equal(firstPrune.removed, 1);
     assert.equal(service.store.getTaskById(unlockedTask.id), undefined);
     assert.equal(service.store.getTaskById(lockedTask.id)?.id, lockedTask.id);
     assert.equal(firstPrune.repository.worktrees.some((item) => item.id === unlockedWt.id), false);
@@ -1801,6 +1916,7 @@ test('GitTree v1.2 task management backend', async (t) => {
     // After unlocking, the second prune removes the record and its task.
     git(repoPath, 'worktree', 'unlock', lockedWt.path);
     const secondPrune = await service.pruneWorktrees(repoId);
+    assert.equal(secondPrune.removed, 1);
     assert.equal(service.store.getTaskById(lockedTask.id), undefined);
     assert.equal(secondPrune.repository.worktrees.some((item) => item.id === lockedWt.id), false);
     assert.deepEqual(await service.listTasks(lockedWt.id), []);

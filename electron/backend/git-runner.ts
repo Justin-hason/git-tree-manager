@@ -69,6 +69,10 @@ export class GitRunner {
             ...process.env,
             GIT_TERMINAL_PROMPT: '0',
             GIT_PAGER: 'cat',
+            // Error classification relies on Git's English diagnostics regardless of the UI locale.
+            LC_ALL: 'C',
+            LANG: 'C',
+            LANGUAGE: 'C',
             ...(options.readOnly ? { GIT_OPTIONAL_LOCKS: '0' } : {}),
           },
         },
