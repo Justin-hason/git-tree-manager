@@ -37,6 +37,11 @@ const api: RendererApi = {
     updateStatus: (taskId, status) => invoke('tasks:status', taskId, status),
     remove: (taskId) => invoke('tasks:remove', taskId),
     markOpened: (taskId) => invoke('tasks:open', taskId),
+    listOrphans: () => invoke('tasks:orphans'),
+    reassign: (taskId, repoId, worktreeId) => invoke('tasks:reassign', taskId, repoId, worktreeId),
+    listTargets: () => invoke('tasks:targets'),
+    cleanupQueue: () => invoke('tasks:cleanup-queue'),
+    retryCleanup: () => invoke('tasks:cleanup-retry'),
   },
   logs: {
     list: () => invoke('logs:list'),

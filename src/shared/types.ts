@@ -128,6 +128,47 @@ export interface UpdateWorktreeTaskInput {
   status?: WorktreeTaskStatus;
 }
 
+/** Persistent binding between a derived worktree ID and its last confirmed location. */
+export interface WorktreeBinding {
+  repoId: string;
+  worktreeId: string;
+  path: string;
+  branch: string | null;
+  isMain: boolean;
+  /** False after a successful scan confirmed the Worktree no longer exists. */
+  active: boolean;
+  lastSeenAt: string;
+}
+
+/** A task cleanup deferred because the task state write failed. */
+export interface TaskCleanupItem {
+  repoId: string;
+  worktreeId: string;
+  createdAt: string;
+  attempts: number;
+  lastError: string | null;
+}
+
+export interface OrphanTaskInfo {
+  task: WorktreeTask;
+  binding: WorktreeBinding | null;
+}
+
+export interface TaskTargetOption {
+  repoId: string;
+  repoName: string;
+  worktreeId: string;
+  worktreeName: string;
+  path: string;
+  branch: string | null;
+  isMain: boolean;
+}
+
+export interface TaskCleanupRetryResult {
+  processed: number;
+  remaining: number;
+}
+
 export interface RepositoryInfo {
   id: string;
   name: string;
@@ -141,6 +182,8 @@ export interface RepositoryInfo {
   currentBranch: string | null;
   worktrees: WorktreeInfo[];
   fetchedAt?: string;
+  /** Non-fatal maintenance warnings (for example a deferred task cleanup). */
+  taskWarnings?: string[];
 }
 
 export interface WorktreeUsage {
@@ -286,6 +329,7 @@ export interface PruneResult {
   removed: number;
   output: string;
   repository: RepositoryInfo;
+  taskWarnings?: string[];
 }
 
 export interface AppErrorInfo {
@@ -333,6 +377,11 @@ export interface RendererApi {
     updateStatus(taskId: string, status: WorktreeTaskStatus): Promise<ApiResult<WorktreeTask>>;
     remove(taskId: string): Promise<ApiResult<boolean>>;
     markOpened(taskId: string): Promise<ApiResult<WorktreeTask>>;
+    listOrphans(): Promise<ApiResult<OrphanTaskInfo[]>>;
+    reassign(taskId: string, repoId: string, worktreeId: string): Promise<ApiResult<WorktreeTask>>;
+    listTargets(): Promise<ApiResult<TaskTargetOption[]>>;
+    cleanupQueue(): Promise<ApiResult<TaskCleanupItem[]>>;
+    retryCleanup(): Promise<ApiResult<TaskCleanupRetryResult>>;
   };
   logs: {
     list(): Promise<ApiResult<OperationLog[]>>;

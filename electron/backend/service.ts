@@ -15,11 +15,15 @@ import {
   type GitEnvStatus,
   type LogAction,
   type OperationLog,
+  type OrphanTaskInfo,
   type PreviewIssue,
   type PruneResult,
   type RenameBranchInput,
   type RepositoryInfo,
   type SwitchBranchInput,
+  type TaskCleanupItem,
+  type TaskCleanupRetryResult,
+  type TaskTargetOption,
   type TrackBranchInput,
   type UpdateWorktreeTaskInput,
   type WorktreeInfo,
@@ -286,6 +290,13 @@ export class AppService {
   async init(): Promise<void> {
     if (this.initialized) return;
     await this.store.load();
+    if (!this.store.readOnly && this.store.hasPendingTaskCleanup()) {
+      try {
+        await this.store.processTaskCleanupQueue();
+      } catch {
+        // Keep the persistent queue for the next repository refresh or manual retry.
+      }
+    }
     this.gitEnv = await this.checkEnvironment();
     this.initialized = true;
   }
@@ -539,10 +550,33 @@ export class AppService {
     if (existing) return existing.promise;
     const stored = this.ensureStoredRepository(id);
     const controller = new AbortController();
-    const promise = this.doRefresh(stored, controller.signal).finally(() => {
-      const current = this.refreshInFlight.get(id);
-      if (current?.controller === controller) this.refreshInFlight.delete(id);
-    });
+    const promise = this.doRefresh(stored, controller.signal)
+      .then(async (repository) => {
+        if (!this.store.readOnly && !repository.missing && !repository.error && repository.worktrees.length > 0) {
+          await this.store.reconcileRepositoryBindings(
+            repository.id,
+            repository.worktrees.map((worktree) => ({
+              id: worktree.id,
+              path: worktree.path,
+              branch: worktree.branch,
+              isMain: worktree.isMain,
+            })),
+            new Date().toISOString(),
+          );
+        }
+        if (!this.store.readOnly && this.store.hasPendingTaskCleanup()) {
+          try {
+            await this.store.processTaskCleanupQueue();
+          } catch {
+            // The queue is persistent; the next refresh, startup or manual retry will try again.
+          }
+        }
+        return repository;
+      })
+      .finally(() => {
+        const current = this.refreshInFlight.get(id);
+        if (current?.controller === controller) this.refreshInFlight.delete(id);
+      });
     this.refreshInFlight.set(id, { promise, controller });
     return promise;
   }
@@ -1095,8 +1129,9 @@ export class AppService {
         return { data: undefined, result };
       });
       // Git deletion has succeeded: only now remove the tasks that belong to this worktree.
-      await this.clearTasksForWorktrees([removedWorktreeId]);
-      return await this.refreshAfterMutation(repo.id);
+      const taskWarnings = await this.cleanupTasksAfterGitSuccess(repo.id, [removedWorktreeId]);
+      const repository = await this.refreshAfterMutation(repo.id);
+      return taskWarnings.length > 0 ? { ...repository, taskWarnings } : repository;
     } catch (error) {
       const appError = toAppError(error);
       if (!loggedAlready) {
@@ -1137,6 +1172,7 @@ export class AppService {
       // lists, which also covers records pruned without a missing directory (for example a
       // broken .git pointer). If the post-prune scan fails, skip cleanup entirely.
       let afterPrune: RawWorktree[] | null = null;
+      let taskWarnings: string[] = [];
       try {
         afterPrune = await this.getRawWorktrees(repo.path, 'prune');
       } catch {
@@ -1147,13 +1183,14 @@ export class AppService {
         const removed = rawList.filter((before) => !afterPrune.some((after) => samePath(after.path, before.path)));
         removedCount = removed.length;
         const removedIds = removed.map((item) => this.worktreeIdFor(repo.id, item.path));
-        await this.clearTasksForWorktrees(removedIds);
+        taskWarnings = await this.cleanupTasksAfterGitSuccess(repo.id, removedIds);
       }
       const repository = await this.refreshAfterMutation(repo.id);
       return {
         removed: removedCount,
         output: output || '没有需要清理的失效记录。',
         repository,
+        ...(taskWarnings.length > 0 ? { taskWarnings } : {}),
       };
     } finally {
       this.mutationsInFlight.delete(repo.id);
@@ -1669,6 +1706,61 @@ export class AppService {
     return this.store.updateTask(id, { lastOpenedAt: new Date().toISOString() });
   }
 
+  async listOrphanTasks(): Promise<OrphanTaskInfo[]> {
+    return this.store.getOrphanTasks();
+  }
+
+  async listTaskTargets(): Promise<TaskTargetOption[]> {
+    const repositories = new Map(this.store.repositories.map((repo) => [repo.id, repo]));
+    return this.store
+      .getActiveWorktreeBindings()
+      .filter((binding) => repositories.has(binding.repoId))
+      .map((binding) => ({
+        repoId: binding.repoId,
+        repoName: repositories.get(binding.repoId)!.name,
+        worktreeId: binding.worktreeId,
+        worktreeName: path.basename(binding.path) || binding.path,
+        path: binding.path,
+        branch: binding.branch,
+        isMain: binding.isMain,
+      }))
+      .sort(
+        (a, b) =>
+          a.repoName.localeCompare(b.repoName) ||
+          Number(b.isMain) - Number(a.isMain) ||
+          a.worktreeName.localeCompare(b.worktreeName),
+      );
+  }
+
+  async reassignTask(taskId: string, repoId: string, worktreeId: string): Promise<WorktreeTask> {
+    this.ensureWritable();
+    const id = requireString(taskId, 'taskId');
+    const targetRepoId = requireString(repoId, 'repoId');
+    const targetWorktreeId = requireString(worktreeId, 'worktreeId');
+    this.ensureStoredRepository(targetRepoId);
+    const target = this.store
+      .getActiveWorktreeBindings()
+      .find((binding) => binding.repoId === targetRepoId && binding.worktreeId === targetWorktreeId);
+    if (!target) {
+      throw new AppError(
+        'WORKTREE_NOT_FOUND',
+        '找不到目标 Worktree，无法重新关联任务。',
+        targetWorktreeId,
+        '请刷新仓库后重试。',
+      );
+    }
+    return this.store.reassignOrphanTask(id, targetWorktreeId);
+  }
+
+  async listTaskCleanupQueue(): Promise<TaskCleanupItem[]> {
+    return this.store.taskCleanupQueue;
+  }
+
+  async retryTaskCleanup(): Promise<TaskCleanupRetryResult> {
+    this.ensureWritable();
+    return this.store.processTaskCleanupQueue();
+  }
+
   /* --------------------------- task lifecycle helpers --------------------- */
 
   /** Stable WorktreeInfo.id derivation; must stay identical for task association. */
@@ -1679,14 +1771,25 @@ export class AppService {
   }
 
   /**
-   * Remove tasks only after the caller has completed a Git deletion/prune. In read-only
-   * protection mode the Store has no writable task data, so cleanup is skipped rather than
-   * turning an already successful Git operation into an error.
+   * Clean tasks after a successful Git deletion/prune. A failed cleanup is persisted into the
+   * retry queue; the Git operation still succeeded and returns a non-fatal warning.
    */
-  private async clearTasksForWorktrees(worktreeIds: readonly string[]): Promise<number> {
+  private async cleanupTasksAfterGitSuccess(repoId: string, worktreeIds: readonly string[]): Promise<string[]> {
     const uniqueIds = [...new Set(worktreeIds)];
-    if (uniqueIds.length === 0 || this.store.readOnly) return 0;
-    return this.store.deleteTasksByWorktrees(uniqueIds);
+    if (uniqueIds.length === 0 || this.store.readOnly) return [];
+    try {
+      await this.store.deleteTasksByWorktrees(uniqueIds);
+      return [];
+    } catch (error) {
+      const cleanupError = toAppError(error);
+      try {
+        await this.store.enqueueTaskCleanup(repoId, uniqueIds, `${cleanupError.code}: ${cleanupError.message}`);
+      } catch (queueError) {
+        const queueFailure = toAppError(queueError);
+        return [`Worktree 已从 Git 删除，但关联任务清理未完成，待清理队列也未能写入：${queueFailure.message}`];
+      }
+      return ['Worktree 已从 Git 删除，关联任务清理暂未完成，已加入待清理队列。'];
+    }
   }
 
   /**

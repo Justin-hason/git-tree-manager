@@ -210,6 +210,11 @@ async function runMainFlow() {
     await taskPanel.getByLabel('删除任务：更新后的任务标题').click();
     await page.locator('.modal-footer').getByRole('button', { name: '删除任务' }).click();
     await page.waitForFunction(() => !document.querySelector('[data-testid="worktree-tasks"] [data-testid="task-title"]'));
+    await page.waitForFunction(() => !document.querySelector('.modal-backdrop'));
+    await page.getByTestId('topbar-task-maintenance').click();
+    await page.waitForSelector('[data-testid="task-maintenance"]');
+    assert.match(await page.getByTestId('task-maintenance').innerText(), /未关联任务/);
+    await page.locator('.modal-footer').getByRole('button', { name: '关闭' }).click();
 
     await page.locator('[data-testid="worktree-detail"] button[aria-label="复制工作区路径"]').click();
     assert.equal(await first.app.evaluate(({ clipboard }) => clipboard.readText()), fx.featureWt);

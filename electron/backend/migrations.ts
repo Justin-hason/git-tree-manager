@@ -2,11 +2,13 @@ import {
   WORKTREE_TASK_STATUSES,
   type AppSettings,
   type OperationLog,
+  type TaskCleanupItem,
+  type WorktreeBinding,
   type WorktreeTask,
   type WorktreeTaskStatus,
 } from '../../src/shared/types';
 
-export const CURRENT_SCHEMA_VERSION = 2;
+export const CURRENT_SCHEMA_VERSION = 3;
 export const MAX_LOGS = 400;
 
 export interface StoredRepository {
@@ -24,6 +26,10 @@ export interface PersistedState {
   lastRepoId: string | null;
   /** Local task metadata per worktree. Added in schemaVersion 2. */
   tasks: WorktreeTask[];
+  /** Last confirmed worktree identity/path/branch bindings. Added in schemaVersion 3. */
+  worktreeBindings: WorktreeBinding[];
+  /** Deferred task cleanups waiting for a successful state write. Added in schemaVersion 3. */
+  taskCleanupQueue: TaskCleanupItem[];
 }
 
 /** Raised when state.json was written by a newer GitTree with an unknown schemaVersion. */
@@ -148,6 +154,44 @@ export function sanitizeTasks(input: unknown): WorktreeTask[] {
   return tasks;
 }
 
+export function sanitizeWorktreeBindings(input: unknown): WorktreeBinding[] {
+  if (!Array.isArray(input)) return [];
+  const seen = new Set<string>();
+  const result: WorktreeBinding[] = [];
+  for (const item of input) {
+    if (!isPlainObject(item)) continue;
+    const { repoId, worktreeId, path, branch, isMain, active, lastSeenAt } = item;
+    if (typeof repoId !== 'string' || !repoId || typeof worktreeId !== 'string' || !worktreeId) continue;
+    if (typeof path !== 'string' || !path) continue;
+    if (branch !== null && typeof branch !== 'string') continue;
+    if (typeof isMain !== 'boolean' || typeof active !== 'boolean' || typeof lastSeenAt !== 'string') continue;
+    const key = `${repoId}\u0000${worktreeId}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    result.push({ repoId, worktreeId, path, branch, isMain, active, lastSeenAt });
+  }
+  return result;
+}
+
+export function sanitizeTaskCleanupQueue(input: unknown): TaskCleanupItem[] {
+  if (!Array.isArray(input)) return [];
+  const seen = new Set<string>();
+  const result: TaskCleanupItem[] = [];
+  for (const item of input) {
+    if (!isPlainObject(item)) continue;
+    const { repoId, worktreeId, createdAt, attempts, lastError } = item;
+    if (typeof repoId !== 'string' || !repoId || typeof worktreeId !== 'string' || !worktreeId) continue;
+    if (typeof createdAt !== 'string' || !createdAt) continue;
+    if (typeof attempts !== 'number' || !Number.isFinite(attempts) || attempts < 0) continue;
+    if (lastError !== null && typeof lastError !== 'string') continue;
+    const key = `${repoId}\u0000${worktreeId}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    result.push({ repoId, worktreeId, createdAt, attempts: Math.floor(attempts), lastError });
+  }
+  return result;
+}
+
 type RawState = Record<string, unknown>;
 type MigrationStep = (state: RawState) => RawState;
 
@@ -156,6 +200,7 @@ type MigrationStep = (state: RawState) => RawState;
  * Version 1 is the first released schema. The identity step lets unversioned files
  * and the earlier `{ version: 1 }` format flow through the same normalization path.
  * Version 2 adds the per-worktree `tasks` collection (empty for existing v1 data).
+ * Version 3 adds worktree bindings and the deferred task cleanup queue.
  */
 const MIGRATIONS: Record<number, MigrationStep> = {
   1: (state) => state,
@@ -163,6 +208,16 @@ const MIGRATIONS: Record<number, MigrationStep> = {
     // Preserve an existing tasks field (validated below) or create the empty collection.
     if (Object.prototype.hasOwnProperty.call(state, 'tasks')) return state;
     return { ...state, tasks: [] };
+  },
+  3: (state) => {
+    let next = state;
+    if (!Object.prototype.hasOwnProperty.call(next, 'worktreeBindings')) {
+      next = { ...next, worktreeBindings: [] };
+    }
+    if (!Object.prototype.hasOwnProperty.call(next, 'taskCleanupQueue')) {
+      next = { ...next, taskCleanupQueue: [] };
+    }
+    return next;
   },
 };
 
@@ -236,6 +291,12 @@ export function migrateState(input: unknown, defaults: AppSettings): MigrationOu
   if ('tasks' in working && working.tasks !== undefined && !Array.isArray(working.tasks)) {
     throw new MigrationError('tasks 字段格式不正确，应为数组。');
   }
+  if ('worktreeBindings' in working && working.worktreeBindings !== undefined && !Array.isArray(working.worktreeBindings)) {
+    throw new MigrationError('worktreeBindings 字段格式不正确，应为数组。');
+  }
+  if ('taskCleanupQueue' in working && working.taskCleanupQueue !== undefined && !Array.isArray(working.taskCleanupQueue)) {
+    throw new MigrationError('taskCleanupQueue 字段格式不正确，应为数组。');
+  }
 
   const repositories = sanitizeRepositories(working.repositories);
   const settings = sanitizeSettings(
@@ -244,6 +305,8 @@ export function migrateState(input: unknown, defaults: AppSettings): MigrationOu
   );
   const logs = sanitizeLogs(working.logs);
   const tasks = sanitizeTasks(working.tasks);
+  const worktreeBindings = sanitizeWorktreeBindings(working.worktreeBindings);
+  const taskCleanupQueue = sanitizeTaskCleanupQueue(working.taskCleanupQueue);
   const candidateLast = typeof working.lastRepoId === 'string' ? working.lastRepoId : null;
   const lastRepoId = candidateLast && repositories.some((repo) => repo.id === candidateLast) ? candidateLast : null;
 
@@ -254,6 +317,8 @@ export function migrateState(input: unknown, defaults: AppSettings): MigrationOu
     logs,
     lastRepoId,
     tasks,
+    worktreeBindings,
+    taskCleanupQueue,
   };
   const needsRewrite =
     !hasSchemaVersion || hasLegacyVersion || version !== CURRENT_SCHEMA_VERSION;

@@ -6,6 +6,7 @@ import {
   FolderPlus,
   GitBranch,
   Layers,
+  ListTodo,
   Loader2,
   Lock,
   Moon,
@@ -42,6 +43,7 @@ import { LogsView } from './components/LogsView';
 import { AlertBox, ConfirmDialog } from './components/Modal';
 import { RepositoryProblem } from './components/RepositoryProblem';
 import { SettingsView } from './components/SettingsView';
+import { TaskMaintenanceModal } from './components/TaskMaintenanceModal';
 import { ToastViewport } from './components/Toast';
 import { WorktreesView } from './components/WorktreesView';
 
@@ -345,6 +347,7 @@ export default function App() {
   const [removingRepo, setRemovingRepo] = useState(false);
   const [clearLogsOpen, setClearLogsOpen] = useState(false);
   const [clearingLogs, setClearingLogs] = useState(false);
+  const [maintenanceOpen, setMaintenanceOpen] = useState(false);
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number; repo: RepositoryInfo } | null>(null);
 
   const [createDialog, setCreateDialog] = useState<{ repoId: string; initial: CreateDialogInitial } | null>(null);
@@ -820,6 +823,9 @@ export default function App() {
           input.force ? '工作区已被强制删除' : '工作区已删除',
           '工作区目录已从磁盘移除；关联分支被保留，可以在“分支管理”中单独处理。',
         );
+        if (repo.taskWarnings?.length) {
+          notify('warning', '关联任务清理待处理', repo.taskWarnings.join('\n'));
+        }
         if (page === 'branches') void loadBranches(repo.id, { silent: true });
       } catch (error) {
         await loadLogs();
@@ -842,6 +848,9 @@ export default function App() {
             ? `已移除 ${result.removed} 条失效的 Worktree 元数据；实际文件和分支保持不变。`
             : '没有发现需要清理的失效记录。',
         );
+        if (result.taskWarnings?.length) {
+          notify('warning', '关联任务清理待处理', result.taskWarnings.join('\n'));
+        }
       } catch (error) {
         await loadLogs();
         throw error;
@@ -1200,6 +1209,17 @@ export default function App() {
                 </>
               ) : null}
 
+              <button
+                type="button"
+                className="icon-btn topbar-theme-btn"
+                onClick={() => setMaintenanceOpen(true)}
+                title="任务维护：未关联任务与待清理队列"
+                aria-label="打开任务维护"
+                data-testid="topbar-task-maintenance"
+              >
+                <ListTodo size={17} />
+              </button>
+
               {page !== 'settings' ? (
                 <button
                   type="button"
@@ -1444,6 +1464,8 @@ export default function App() {
           onFailure={handleFailureLogs}
         />
       ) : null}
+
+      {maintenanceOpen ? <TaskMaintenanceModal onClose={() => setMaintenanceOpen(false)} /> : null}
 
       <ToastViewport toasts={toasts} onDismiss={dismissToast} />
     </div>

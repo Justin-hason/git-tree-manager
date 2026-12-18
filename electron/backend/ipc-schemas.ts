@@ -218,6 +218,11 @@ export const IPC_ARG_PARSERS: Record<string, ArgParser> = {
   'tasks:status': exact(taskIdSchema, taskStatusSchema),
   'tasks:remove': exact(taskIdSchema),
   'tasks:open': exact(taskIdSchema),
+  'tasks:orphans': zeroArgs,
+  'tasks:targets': zeroArgs,
+  'tasks:reassign': exact(taskIdSchema, repoIdSchema, worktreeIdSchema),
+  'tasks:cleanup-queue': zeroArgs,
+  'tasks:cleanup-retry': zeroArgs,
 
   'logs:list': zeroArgs,
   'logs:clear': zeroArgs,

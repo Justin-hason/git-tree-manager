@@ -3450,6 +3450,93 @@ kbd {
   border-color: var(--tone-red);
 }
 
+/* Task maintenance */
+.task-maintenance {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.maintenance-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.maintenance-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.maintenance-item {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 9px 10px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface-2);
+  font-size: 12px;
+}
+
+.maintenance-item strong {
+  color: var(--text);
+}
+
+.maintenance-meta {
+  display: block;
+  margin-top: 2px;
+  color: var(--text-4);
+  font-size: 10.5px;
+  overflow-wrap: anywhere;
+}
+
+.maintenance-error {
+  display: block;
+  margin-top: 3px;
+  color: var(--tone-red);
+  font-size: 10.5px;
+  overflow-wrap: anywhere;
+}
+
+.maintenance-description {
+  margin: 2px 0;
+  color: var(--text-2);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.maintenance-orphan-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.maintenance-reassign {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.maintenance-reassign select {
+  flex: 1;
+  min-width: 0;
+  padding: 5px 6px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--surface);
+  color: var(--text-2);
+  font: inherit;
+  font-size: 11px;
+}
+
+.maintenance-actions {
+  display: flex;
+  justify-content: flex-end;
+}
+
 /* ==========================================================================
    Modals
    ========================================================================== */

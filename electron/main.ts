@@ -155,6 +155,13 @@ function registerIpc(): void {
   );
   handle('tasks:remove', (taskId: string) => service.deleteTask(taskId));
   handle('tasks:open', (taskId: string) => service.markTaskOpened(taskId));
+  handle('tasks:orphans', () => service.listOrphanTasks());
+  handle('tasks:reassign', (taskId: string, repoId: string, worktreeId: string) =>
+    service.reassignTask(taskId, repoId, worktreeId),
+  );
+  handle('tasks:targets', () => service.listTaskTargets());
+  handle('tasks:cleanup-queue', () => service.listTaskCleanupQueue());
+  handle('tasks:cleanup-retry', () => service.retryTaskCleanup());
 
   // ------------------------------- logs --------------------------------
   handle('logs:list', () => service.listLogs());

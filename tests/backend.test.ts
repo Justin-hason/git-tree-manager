@@ -760,6 +760,15 @@ test('GitTree hardening: concurrency, IPC validation, navigation and state migra
     assert.deepEqual(parseIpcArgs('tasks:list', ['worktree-1']), ['worktree-1']);
     assert.deepEqual(parseIpcArgs('tasks:open', ['task-1']), ['task-1']);
     assert.deepEqual(parseIpcArgs('tasks:remove', ['task-1']), ['task-1']);
+    assert.deepEqual(parseIpcArgs('tasks:reassign', ['task-1', 'repo-1', 'worktree-1']), [
+      'task-1',
+      'repo-1',
+      'worktree-1',
+    ]);
+    assert.deepEqual(parseIpcArgs('tasks:orphans', []), []);
+    assert.deepEqual(parseIpcArgs('tasks:targets', []), []);
+    assert.deepEqual(parseIpcArgs('tasks:cleanup-queue', []), []);
+    assert.deepEqual(parseIpcArgs('tasks:cleanup-retry', []), []);
     assert.deepEqual(parseIpcArgs('dialog:directory', []), [undefined, undefined]);
     assert.deepEqual(parseIpcArgs('dialog:directory', ['选择文件夹']), ['选择文件夹', undefined]);
     assert.deepEqual(parseIpcArgs('app:bootstrap', []), []);
@@ -807,6 +816,13 @@ test('GitTree hardening: concurrency, IPC validation, navigation and state migra
       ['tasks:list', ['worktree-1', 'extra']],
       ['tasks:open', [1]],
       ['tasks:remove', [null]],
+      ['tasks:reassign', ['task-1', 'repo-1']],
+      ['tasks:reassign', ['task-1', 'bad repo', 'worktree-1']],
+      ['tasks:reassign', ['task-1', 'repo-1', '']],
+      ['tasks:orphans', ['unexpected']],
+      ['tasks:targets', ['unexpected']],
+      ['tasks:cleanup-queue', ['unexpected']],
+      ['tasks:cleanup-retry', ['unexpected']],
       ['system:open-editor', ['']],
       ['system:open-editor', [42]],
       ['system:open-terminal', [null]],
@@ -1081,7 +1097,7 @@ test('GitTree hardening: concurrency, IPC validation, navigation and state migra
 
     const rewrittenRaw = fs.readFileSync(statePath, 'utf8');
     const rewritten = JSON.parse(rewrittenRaw);
-    assert.equal(rewritten.schemaVersion, 2);
+    assert.equal(rewritten.schemaVersion, CURRENT_SCHEMA_VERSION);
     assert.deepEqual(rewritten.tasks, []);
     assert.deepEqual(rewritten.repositories, [repository]);
     assert.deepEqual(rewritten.settings, settings);
@@ -1101,6 +1117,81 @@ test('GitTree hardening: concurrency, IPC validation, navigation and state migra
     assert.equal(fs.readFileSync(statePath, 'utf8'), rewrittenRaw);
   });
 
+  await t.test('migrates schemaVersion 2 state to v3 with empty bindings and cleanup queue', async () => {
+    const dir = path.join(runRoot, 'migration', 'v2-to-v3');
+    fs.mkdirSync(dir, { recursive: true });
+    const repository: StoredRepository = {
+      id: 'repo-v2',
+      path: path.join(runRoot, 'v2-repo-not-on-disk'),
+      name: 'V2 Project',
+      addedAt: '2026-12-18T08:00:00.000Z',
+    };
+    const task: WorktreeTask = {
+      id: 'task-v2',
+      worktreeId: 'worktree-v2',
+      title: 'v2 任务',
+      description: '升级到 v3 时保留',
+      status: 'in-progress',
+      createdAt: '2026-12-18T08:10:00.000Z',
+      updatedAt: '2026-12-18T08:20:00.000Z',
+      lastOpenedAt: null,
+    };
+    const log = {
+      id: 'log-v2',
+      timestamp: '2026-12-18T08:15:00.000Z',
+      action: 'repo.add',
+      title: '添加仓库',
+      target: repository.path,
+      command: 'git --version',
+      output: 'ok',
+      success: true,
+      durationMs: 5,
+    };
+    const settings = { ...createDefaultSettings(path.join(dir, 'worktrees')), theme: 'dark' as const };
+    const v2State = {
+      schemaVersion: 2,
+      repositories: [repository],
+      settings,
+      logs: [log],
+      lastRepoId: repository.id,
+      tasks: [task],
+    };
+    const statePath = path.join(dir, 'state.json');
+    const originalRaw = JSON.stringify(v2State, null, 2);
+    write(statePath, originalRaw);
+
+    const store = new Store(dir);
+    await store.load();
+    assert.equal(store.readOnly, false);
+    assert.equal(store.loadWarning, null);
+    assert.deepEqual(store.repositories, [repository]);
+    assert.deepEqual(store.settings, settings);
+    assert.deepEqual(store.logs, [log]);
+    assert.equal(store.lastRepoId, repository.id);
+    assert.deepEqual(store.tasks, [task]);
+    assert.deepEqual(store.worktreeBindings, []);
+    assert.deepEqual(store.taskCleanupQueue, []);
+
+    const backups = fs.readdirSync(dir).filter((name) => name.startsWith('state.backup-v2-'));
+    assert.equal(backups.length, 1);
+    assert.equal(fs.readFileSync(path.join(dir, backups[0]), 'utf8'), originalRaw);
+    const rewritten = JSON.parse(fs.readFileSync(statePath, 'utf8'));
+    assert.equal(rewritten.schemaVersion, 3);
+    assert.deepEqual(rewritten.repositories, [repository]);
+    assert.deepEqual(rewritten.settings, settings);
+    assert.deepEqual(rewritten.logs, [log]);
+    assert.equal(rewritten.lastRepoId, repository.id);
+    assert.deepEqual(rewritten.tasks, [task]);
+    assert.deepEqual(rewritten.worktreeBindings, []);
+    assert.deepEqual(rewritten.taskCleanupQueue, []);
+
+    const reloaded = new Store(dir);
+    await reloaded.load();
+    assert.equal(reloaded.readOnly, false);
+    assert.deepEqual(reloaded.tasks, [task]);
+    assert.equal(fs.readdirSync(dir).filter((name) => name.startsWith('state.backup-')).length, 1);
+  });
+
   await t.test('fresh installs start with an empty task list and persist schemaVersion 2 with tasks', async () => {
     const freshDir = path.join(runRoot, 'migration', 'fresh-v2');
     fs.mkdirSync(freshDir, { recursive: true });
@@ -1117,7 +1208,7 @@ test('GitTree hardening: concurrency, IPC validation, navigation and state migra
     await store.flush();
     const saved = JSON.parse(fs.readFileSync(path.join(freshDir, 'state.json'), 'utf8'));
     assert.equal(saved.schemaVersion, CURRENT_SCHEMA_VERSION);
-    assert.equal(saved.schemaVersion, 2);
+    assert.equal(saved.schemaVersion, CURRENT_SCHEMA_VERSION);
     assert.deepEqual(saved.tasks, []);
     assert.deepEqual(saved.repositories, []);
     assert.deepEqual(saved.logs, []);
@@ -1197,7 +1288,7 @@ test('GitTree hardening: concurrency, IPC validation, navigation and state migra
 
     const statePath = path.join(taskDir, 'state.json');
     const saved = JSON.parse(fs.readFileSync(statePath, 'utf8'));
-    assert.equal(saved.schemaVersion, 2);
+    assert.equal(saved.schemaVersion, CURRENT_SCHEMA_VERSION);
     assert.deepEqual(saved.tasks, tasks);
     assert.deepEqual(saved.repositories, [repository]);
     assert.equal(saved.settings.theme, 'dark');
@@ -1549,7 +1640,7 @@ test('GitTree v1.2 task management backend', async (t) => {
 
     // Task writes only change state.json, never Git metadata or the worktree directories.
     const saved = readState();
-    assert.equal(saved.schemaVersion, 2);
+    assert.equal(saved.schemaVersion, CURRENT_SCHEMA_VERSION);
     assert.deepEqual(saved.tasks.map((task: WorktreeTask) => task.id).sort(), [taskA1.id, taskA2.id, taskB1.id].sort());
     assert.equal(git(wtA.path, 'status', '--porcelain'), '');
     assert.equal(git(wtB.path, 'status', '--porcelain'), '');
@@ -1766,7 +1857,7 @@ test('GitTree v1.2 task management backend', async (t) => {
     const expectedA = await service.listTasks(wtA.id);
     const expectedB = await service.listTasks(wtB.id);
     const saved = readState();
-    assert.equal(saved.schemaVersion, 2);
+    assert.equal(saved.schemaVersion, CURRENT_SCHEMA_VERSION);
     assert.deepEqual(saved.tasks, service.store.tasks);
 
     const reloaded = new AppService({ dataDir });
@@ -2158,6 +2249,162 @@ test('GitTree v1.2 task management backend', async (t) => {
     assert.equal(persisted.repositories.some((repo) => repo.id === idB), true);
     assert.deepEqual(persisted.tasks.map((task) => task.id), [taskBMain.id]);
     assert.equal(persisted.lastRepoId, null);
+  });
+
+  await t.test('lists orphan tasks and supports manual re-association and deletion', async () => {
+    const orphan = await service.store.addTask({
+      id: 'orphan-manual-task',
+      worktreeId: 'missing-worktree-for-orphan',
+      title: '未关联任务',
+      description: '用于手动重新关联',
+      status: 'todo',
+      createdAt: '2026-12-18T12:00:00.000Z',
+      updatedAt: '2026-12-18T12:00:00.000Z',
+      lastOpenedAt: null,
+    });
+    const orphans = await service.listOrphanTasks();
+    assert.ok(orphans.some((entry) => entry.task.id === orphan.id && entry.binding === null));
+    const targets = await service.listTaskTargets();
+    assert.ok(targets.some((target) => target.repoId === repoId && target.worktreeId === wtA.id));
+    assert.ok(targets.some((target) => target.repoId === repoId && target.worktreeId === wtB.id));
+
+    await assert.rejects(service.reassignTask(orphan.id, 'missing-repo', wtA.id), expectCode('REPO_NOT_FOUND'));
+    await assert.rejects(service.reassignTask(orphan.id, repoId, 'missing-worktree'), expectCode('WORKTREE_NOT_FOUND'));
+    const reassigned = await service.reassignTask(orphan.id, repoId, wtA.id);
+    assert.equal(reassigned.worktreeId, wtA.id);
+    assert.equal((await service.listOrphanTasks()).some((entry) => entry.task.id === orphan.id), false);
+    assert.ok((await service.listTasks(wtA.id)).some((task) => task.id === orphan.id));
+    assert.equal(await service.deleteTask(orphan.id), true);
+    assert.equal((await service.listTasks(wtA.id)).some((task) => task.id === orphan.id), false);
+  });
+
+  await t.test('reconciles bindings and migrates tasks for a branch-matched moved worktree', async () => {
+    const originalPath = path.join(worktreesRoot, 'task-binding-move');
+    const movedPath = path.join(worktreesRoot, 'task-binding-move-renamed');
+    let repository = await service.refreshRepository(repoId);
+    repository = await service.createWorktree({
+      repoId,
+      mode: 'new',
+      newBranch: 'task/binding-move',
+      baseRef: 'main',
+      parentDir: worktreesRoot,
+      folderName: 'task-binding-move',
+    });
+    const original = findWorktree(repository, originalPath);
+    const bindingTask = await service.createTask({
+      repoId,
+      worktreeId: original.id,
+      title: '路径移动后自动迁移',
+    });
+    await service.refreshRepository(repoId);
+
+    fs.renameSync(originalPath, movedPath);
+    git(repoPath, 'worktree', 'repair', movedPath);
+    const refreshed = await service.refreshRepository(repoId);
+    const moved = findWorktree(refreshed, movedPath);
+    assert.notEqual(moved.id, original.id);
+    assert.ok((await service.listTasks(moved.id)).some((task) => task.id === bindingTask.id));
+    assert.deepEqual(await service.listTasks(original.id), []);
+
+    await service.removeWorktree({ repoId, path: movedPath, force: false });
+    assert.deepEqual(await service.listTasks(moved.id), []);
+  });
+
+  await t.test('persists cleanup warnings in a retry queue and completes them on manual retry', async () => {
+    const failPath = path.join(worktreesRoot, 'task-cleanup-fail');
+    let repository = await service.createWorktree({
+      repoId,
+      mode: 'new',
+      newBranch: 'task/cleanup-fail',
+      baseRef: 'main',
+      parentDir: worktreesRoot,
+      folderName: 'task-cleanup-fail',
+    });
+    const cleanupWt = findWorktree(repository, failPath);
+    const cleanupTask = await service.createTask({ repoId, worktreeId: cleanupWt.id, title: '待清理队列任务' });
+    await service.refreshRepository(repoId);
+
+    const store = service.store;
+    const originalDelete = store.deleteTasksByWorktrees.bind(store);
+    const originalProcess = store.processTaskCleanupQueue.bind(store);
+    let blockCleanup = true;
+    store.deleteTasksByWorktrees = async (ids) => {
+      if (blockCleanup) throw new AppError('STATE_WRITE_FAILED', '模拟任务写入失败');
+      return originalDelete(ids);
+    };
+    store.processTaskCleanupQueue = async () => {
+      if (blockCleanup) throw new AppError('STATE_WRITE_FAILED', '模拟队列重试失败');
+      return originalProcess();
+    };
+    let taskWarnings: string[] | undefined;
+    try {
+      const updated = await service.removeWorktree({ repoId, path: failPath, force: false });
+      taskWarnings = updated.taskWarnings;
+      assert.ok(taskWarnings && taskWarnings.length > 0, 'Git success should return a non-fatal cleanup warning');
+      assert.equal((await service.listTasks(cleanupWt.id)).length, 1);
+      const queue = await service.listTaskCleanupQueue();
+      assert.equal(queue.length, 1);
+      assert.equal(queue[0].repoId, repoId);
+      assert.equal(queue[0].worktreeId, cleanupWt.id);
+    } finally {
+      blockCleanup = false;
+      store.deleteTasksByWorktrees = originalDelete;
+      store.processTaskCleanupQueue = originalProcess;
+    }
+
+    const retried = await service.retryTaskCleanup();
+    assert.equal(retried.processed, 1);
+    assert.equal(retried.remaining, 0);
+    assert.deepEqual(await service.listTasks(cleanupWt.id), []);
+    assert.equal(service.store.getTaskById(cleanupTask.id), undefined);
+    assert.deepEqual(await service.listTaskCleanupQueue(), []);
+  });
+
+  await t.test('repository refresh drains a pending task cleanup queue', async () => {
+    const fakeTask = await service.store.addTask({
+      id: 'refresh-cleanup-task',
+      worktreeId: 'refresh-cleanup-worktree',
+      title: '刷新时清理',
+      description: '',
+      status: 'todo',
+      createdAt: '2026-12-18T12:00:00.000Z',
+      updatedAt: '2026-12-18T12:00:00.000Z',
+      lastOpenedAt: null,
+    });
+    await service.store.enqueueTaskCleanup(repoId, [fakeTask.worktreeId], 'simulated failure');
+    assert.equal((await service.listTaskCleanupQueue()).length, 1);
+    await service.refreshRepository(repoId);
+    assert.equal(service.store.getTaskById(fakeTask.id), undefined);
+    assert.deepEqual(await service.listTaskCleanupQueue(), []);
+  });
+
+  await t.test('startup drains a persisted cleanup queue without Git access', async () => {
+    const startupDir = path.join(suiteRoot, 'cleanup-startup');
+    const startup = new AppService({ dataDir: startupDir });
+    await startup.init();
+    startup.store.repositories.push({
+      id: 'repo-startup-cleanup',
+      path: path.join(suiteRoot, 'startup-repo-not-on-disk'),
+      name: 'Startup Cleanup',
+      addedAt: '2026-12-18T12:00:00.000Z',
+    });
+    await startup.store.persist();
+    await startup.store.addTask({
+      id: 'startup-cleanup-task',
+      worktreeId: 'startup-cleanup-worktree',
+      title: '启动时清理',
+      description: '',
+      status: 'todo',
+      createdAt: '2026-12-18T12:00:00.000Z',
+      updatedAt: '2026-12-18T12:00:00.000Z',
+      lastOpenedAt: null,
+    });
+    await startup.store.enqueueTaskCleanup('repo-startup-cleanup', ['startup-cleanup-worktree'], 'simulated failure');
+
+    const restarted = new AppService({ dataDir: startupDir });
+    await restarted.init();
+    assert.deepEqual(restarted.store.tasks, []);
+    assert.deepEqual(restarted.store.taskCleanupQueue, []);
   });
 });
 
