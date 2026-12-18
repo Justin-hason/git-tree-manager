@@ -86,8 +86,27 @@ function quoteCmdArg(value: string): string {
 }
 
 function launchWindowsBatch(file: string, args: string[]): Promise<void> {
+  let target = file;
+  if (!path.isAbsolute(file) && !file.includes('/') && !file.includes('\\')) {
+    const found =
+      findExecutableInPath(file) ??
+      (/\.(cmd|bat)$/i.test(file) ? null : findExecutableInPath(`${file}.cmd`) ?? findExecutableInPath(`${file}.bat`));
+    if (!found) {
+      const error = new Error(`Batch target not found in PATH: ${file}`) as NodeJS.ErrnoException;
+      error.code = 'ENOENT';
+      throw error;
+    }
+    target = found;
+  }
+  try {
+    if (!fs.statSync(target).isFile()) throw new Error('not a file');
+  } catch {
+    const error = new Error(`Batch target not found: ${file}`) as NodeJS.ErrnoException;
+    error.code = 'ENOENT';
+    throw error;
+  }
   const comspec = process.env.ComSpec || 'cmd.exe';
-  const line = [file, ...args].map(quoteCmdArg).join(' ');
+  const line = [target, ...args].map(quoteCmdArg).join(' ');
   return launchDetached(comspec, ['/d', '/s', '/c', `"${line}"`], { windowsVerbatimArguments: true });
 }
 

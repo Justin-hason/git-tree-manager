@@ -9,7 +9,6 @@
   --font-mono: "Cascadia Code", "JetBrains Mono", "SFMono-Regular", Consolas, "Liberation Mono", monospace;
 
   --bg: #f1f3ef;
-  --bg-soft: #e9ede8;
   --sidebar: #fbfcfa;
   --surface: #ffffff;
   --surface-2: #f6f8f5;
@@ -49,17 +48,12 @@
   --shadow-md: 0 10px 28px rgba(20, 36, 27, 0.1);
   --shadow-lg: 0 24px 64px rgba(16, 30, 22, 0.18);
   --overlay: rgba(14, 24, 19, 0.42);
-  --radius-sm: 8px;
-  --radius-md: 10px;
-  --radius-lg: 14px;
-  --radius-xl: 18px;
   --scroll-thumb: #cbd4cd;
 }
 
 :root[data-theme="dark"] {
   color-scheme: dark;
   --bg: #0d1310;
-  --bg-soft: #111914;
   --sidebar: #111814;
   --surface: #151e18;
   --surface-2: #1a251e;
@@ -156,8 +150,7 @@ input,
 textarea,
 pre,
 code,
-.mono,
-.selectable {
+.mono {
   user-select: text;
 }
 
@@ -305,6 +298,8 @@ kbd {
   *::after {
     animation-duration: 0.001s !important;
     animation-delay: 0s !important;
+    animation-iteration-count: 1 !important;
+    animation: none !important;
     transition-duration: 0.001s !important;
     scroll-behavior: auto !important;
   }
@@ -2292,11 +2287,6 @@ kbd {
   margin-top: 8px;
 }
 
-.empty-actions {
-  display: flex;
-  gap: 8px;
-}
-
 .empty-tip {
   font-size: 11.5px !important;
   color: var(--text-4) !important;
@@ -2638,11 +2628,6 @@ kbd {
   color: var(--text-2);
   font-size: 10.5px;
   font-weight: 550;
-}
-
-.commit-fullhash {
-  font-size: 10px;
-  color: var(--text-4);
 }
 
 .muted-block {

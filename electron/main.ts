@@ -22,12 +22,24 @@ const dataDir = rawDataDir
   : app.isPackaged
     ? path.join(path.dirname(app.getPath('exe')), 'data')
     : path.join(app.getAppPath(), '.runtime');
-fs.mkdirSync(path.join(dataDir, 'electron-profile'), { recursive: true });
+let dataDirInitError: unknown = null;
+try {
+  fs.mkdirSync(path.join(dataDir, 'electron-profile'), { recursive: true });
+} catch (error) {
+  dataDirInitError = error;
+}
 app.setPath('userData', path.join(dataDir, 'electron-profile'));
 
-const devServerUrl = process.env.VITE_DEV_SERVER_URL;
+// A packaged build must never load a remote development document: the preload bridge
+// grants local capabilities to whatever page is loaded in the main window.
+const devServerUrl = app.isPackaged ? undefined : process.env.VITE_DEV_SERVER_URL;
 let mainWindow: BrowserWindow | null = null;
 let service: AppService;
+
+function navigationOptions(): { devServerUrl?: string; productionEntryUrl: string } {
+  const productionEntryPath = path.join(app.getAppPath(), 'dist', 'index.html');
+  return { devServerUrl, productionEntryUrl: pathToFileURL(productionEntryPath).href };
+}
 
 /** Reject IPC that did not originate from the main frame of GitTree's own window. */
 function assertTrustedSender(event: IpcMainInvokeEvent): void {
@@ -39,7 +51,8 @@ function assertTrustedSender(event: IpcMainInvokeEvent): void {
   const mainFrame = win.webContents.mainFrame;
   const sameWindow = event.sender === win.webContents;
   const sameMainFrame = frame !== null && isTrustedIpcFrame(frame, mainFrame) && frame.top === frame;
-  if (!sameWindow || !sameMainFrame) {
+  const trustedUrl = frame !== null && isTrustedNavigation(frame.url, navigationOptions());
+  if (!sameWindow || !sameMainFrame || !trustedUrl) {
     throw new AppError('UNTRUSTED_IPC', '拒绝来自非主窗口的 IPC 请求。');
   }
 }
@@ -208,10 +221,7 @@ function buildMenu(): void {
 
 function createWindow(): void {
   const productionEntryPath = path.join(app.getAppPath(), 'dist', 'index.html');
-  const navigationOptions = {
-    devServerUrl,
-    productionEntryUrl: pathToFileURL(productionEntryPath).href,
-  };
+  const trustedNavigation = navigationOptions();
 
   mainWindow = new BrowserWindow({
     width: 1440,
@@ -239,7 +249,10 @@ function createWindow(): void {
     event.preventDefault();
   });
   mainWindow.webContents.on('will-navigate', (event, url) => {
-    if (!isTrustedNavigation(url, navigationOptions)) event.preventDefault();
+    if (!isTrustedNavigation(url, trustedNavigation)) event.preventDefault();
+  });
+  mainWindow.webContents.on('will-redirect', (event, url) => {
+    if (!isTrustedNavigation(url, trustedNavigation)) event.preventDefault();
   });
   mainWindow.webContents.on('before-input-event', (event, input) => {
     if (input.type === 'keyDown' && input.key === 'F12' && !input.control && !input.alt) {
@@ -271,6 +284,7 @@ if (!gotSingleInstanceLock) {
   });
 
   app.whenReady().then(async () => {
+    if (dataDirInitError) throw dataDirInitError;
     await fs.promises.mkdir(dataDir, { recursive: true });
     service = new AppService({
       dataDir,
@@ -293,3 +307,22 @@ if (!gotSingleInstanceLock) {
     if (process.platform !== 'darwin') app.quit();
   });
 }
+
+// Wait for the serialized state write chain before the process exits so the last successful
+// operation is not lost between writeFile and rename. Bound the wait so quitting never hangs.
+let quitFlushDone = false;
+let quitFlushStarted = false;
+app.on('before-quit', (event) => {
+  if (quitFlushDone || !service) return;
+  event.preventDefault();
+  if (quitFlushStarted) return;
+  quitFlushStarted = true;
+  const timeout = new Promise<void>((resolve) => {
+    const timer = setTimeout(resolve, 3000);
+    timer.unref();
+  });
+  void Promise.race([service.store.flush(), timeout]).finally(() => {
+    quitFlushDone = true;
+    app.quit();
+  });
+});

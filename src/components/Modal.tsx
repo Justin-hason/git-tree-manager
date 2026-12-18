@@ -156,7 +156,7 @@ export function ConfirmDialog({
             className={`btn ${danger ? 'btn-danger' : 'btn-primary'}`}
             onClick={onConfirm}
             disabled={busy || confirmDisabled}
-            data-autofocus={danger ? undefined : 'true'}
+            data-autofocus={danger || tone === 'warning' || tone === 'danger' ? undefined : 'true'}
           >
             {busy ? <Loader2 size={15} className="spin" /> : null}
             {confirmLabel}

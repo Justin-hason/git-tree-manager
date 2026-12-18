@@ -157,7 +157,13 @@ export function SwitchBranchModal({ repo, worktree, onClose, onConfirm }: Switch
                     </span>
                   </span>
                   <span className="branch-pick-tail">
-                    {item.merged ? <span className="badge badge-green">已合并</span> : <span className="badge badge-amber">未合并</span>}
+                    {item.merged === null ? (
+                      <span className="badge badge-neutral">合并状态未知</span>
+                    ) : item.merged ? (
+                      <span className="badge badge-green">已合并</span>
+                    ) : (
+                      <span className="badge badge-amber">未合并</span>
+                    )}
                     <span className={`pick-radio ${active ? 'is-active' : ''}`}>{active ? <Check size={12} /> : null}</span>
                   </span>
                 </button>

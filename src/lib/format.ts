@@ -94,14 +94,6 @@ export function basenameOf(input: string): string {
   return parts[parts.length - 1] || normalized;
 }
 
-export function shortHash(hash: string | null | undefined): string {
-  return hash ? hash.slice(0, 7) : '—';
-}
-
-export function countFilesLabel(count: number): string {
-  return `${count} 个文件`;
-}
-
 export const LOG_ACTION_LABELS: Record<string, string> = {
   'worktree.create': '创建工作区',
   'worktree.remove': '删除工作区',

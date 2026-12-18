@@ -32,7 +32,7 @@ async function launchApp(dataDir) {
     // this, focus-sensitive menus can be dismissed immediately by the OS.
     await page.bringToFront().catch(() => undefined);
     // production CSP rejects inline <style> injection, so use the media feature the app supports
-    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.emulateMedia({ reducedMotion: 'reduce', colorScheme: 'light' });
     return { app, page, consoleErrors, pageErrors };
   } catch (error) {
     await app.close().catch(() => undefined);

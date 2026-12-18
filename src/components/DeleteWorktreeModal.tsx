@@ -151,7 +151,7 @@ export function DeleteWorktreeModal({
       title={forceMode ? '确认强制删除工作区' : '删除工作区'}
       eyebrow={repoName}
       icon={forceMode ? ShieldAlert : fresh.missing ? FolderX : Trash2}
-      tone={forceMode ? 'danger' : 'danger'}
+      tone="danger"
       size="md"
       busy={submitting}
       onClose={onClose}

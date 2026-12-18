@@ -29,7 +29,11 @@ export function folderNameProblem(folderName: string, platform: string): string 
   if (folderName.includes('/') || folderName.includes('\\')) return '目录名只能是一级文件夹名称，不能包含斜杠。';
   if (platform === 'win32') {
     if (/[. ]$/.test(folderName)) return 'Windows 目录名不能以空格或句点结尾。';
-    if (/^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i.test(folderName)) return '该名称是 Windows 保留的设备名，请更换目录名。';
+    // Windows treats names before the first dot as device names, so CON.txt is also reserved.
+    const deviceStem = folderName.split('.')[0].replace(/[ .]+$/g, '');
+    if (/^(con|prn|aux|nul|conin\$|conout\$|com[1-9¹²³]|lpt[1-9¹²³])$/i.test(deviceStem)) {
+      return '该名称是 Windows 保留的设备名，请更换目录名。';
+    }
   }
   return null;
 }

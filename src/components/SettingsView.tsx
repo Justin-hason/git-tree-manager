@@ -69,6 +69,8 @@ export function SettingsView({ settings, dataDir, onSave, onReset, notify }: Set
   const notifyRef = useRef(notify);
   notifyRef.current = notify;
   const saveSeq = useRef(0);
+  const saveTimerRef = useRef<number | null>(null);
+  const resetInProgressRef = useRef(false);
 
   // Sync with changes that originate outside this form (for example "restore defaults").
   // If the user has typed something newer, keep their draft instead of overwriting it.
@@ -99,12 +101,24 @@ export function SettingsView({ settings, dataDir, onSave, onReset, notify }: Set
   }, []);
 
   useEffect(() => {
+    if (resetInProgressRef.current) return;
     if (settingsEqual(draft, lastPropRef.current)) return;
-    const timer = window.setTimeout(() => {
-      void persist(draftRef.current);
+    if (saveTimerRef.current !== null) window.clearTimeout(saveTimerRef.current);
+    saveTimerRef.current = window.setTimeout(() => {
+      saveTimerRef.current = null;
+      if (!resetInProgressRef.current) void persist(draftRef.current);
     }, 550);
-    return () => window.clearTimeout(timer);
   }, [draft, persist]);
+
+  // Leaving the settings page or closing the window must not silently discard the debounce window.
+  useEffect(() => {
+    return () => {
+      if (saveTimerRef.current === null || resetInProgressRef.current) return;
+      window.clearTimeout(saveTimerRef.current);
+      saveTimerRef.current = null;
+      void persist(draftRef.current);
+    };
+  }, [persist]);
 
   const update = <K extends keyof AppSettings>(key: K, value: AppSettings[K]) => {
     setDraft((previous) => ({ ...previous, [key]: value }));
@@ -133,6 +147,12 @@ export function SettingsView({ settings, dataDir, onSave, onReset, notify }: Set
   const handleReset = async () => {
     if (resetting) return;
     setResetting(true);
+    resetInProgressRef.current = true;
+    if (saveTimerRef.current !== null) {
+      window.clearTimeout(saveTimerRef.current);
+      saveTimerRef.current = null;
+    }
+    let succeeded = false;
     try {
       saveSeq.current += 1;
       const defaults = await onReset();
@@ -142,10 +162,15 @@ export function SettingsView({ settings, dataDir, onSave, onReset, notify }: Set
       setSaveState('saved');
       setSavedAt(new Date());
       notify('success', '已恢复默认设置', '仓库列表和操作日志保持不变。');
+      succeeded = true;
     } catch (error) {
       const info = toErrorInfo(error);
       notify('error', info.message, info.solution || info.detail);
     } finally {
+      resetInProgressRef.current = false;
+      if (!succeeded && !settingsEqual(draftRef.current, lastPropRef.current)) {
+        void persist(draftRef.current);
+      }
       setResetting(false);
     }
   };

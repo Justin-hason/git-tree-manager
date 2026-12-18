@@ -438,11 +438,14 @@ export default function App() {
       setPlatform(data.platform);
       setDataDir(data.dataDir);
       setDataWarning(data.dataWarning ?? null);
-      setStartupRefreshIds(
+      const startupIds =
         data.gitEnv.available && data.gitEnv.meetsMinimum && data.settings.refreshOnStartup
           ? data.repositories.map((repo) => repo.id)
-          : [],
-      );
+          : [];
+      // Mark these repositories as already requested so the active-repository effect does not
+      // launch a duplicate scan in parallel with the bounded refreshAll batch below.
+      if (startupIds.length > 0) attemptedLoadsRef.current = new Set(startupIds);
+      setStartupRefreshIds(startupIds);
       setActiveRepoId((current) => {
         if (current && data.repositories.some((repo) => repo.id === current)) return current;
         const preferred =
@@ -520,8 +523,28 @@ export default function App() {
     if (startupRefreshIds.length === 0) return;
     const ids = startupRefreshIds;
     setStartupRefreshIds([]);
-    for (const id of ids) void refreshRepo(id);
-  }, [startupRefreshIds, refreshRepo]);
+    setRefreshing((previous) => {
+      const next = new Set(previous);
+      for (const id of ids) next.add(id);
+      return next;
+    });
+    void (async () => {
+      try {
+        const repositories = await call(window.gtm.repositories.refreshAll());
+        for (const repository of repositories) applyRepository(repository);
+      } catch (error) {
+        const info = toErrorInfo(error);
+        if (info.code !== 'CANCELLED') notify('error', info.message, info.solution || info.detail);
+      } finally {
+        setRefreshing((previous) => {
+          if (ids.every((id) => !previous.has(id))) return previous;
+          const next = new Set(previous);
+          for (const id of ids) next.delete(id);
+          return next;
+        });
+      }
+    })();
+  }, [startupRefreshIds, applyRepository, notify]);
 
   // Optional periodic background refresh of the active repository.
   useEffect(() => {

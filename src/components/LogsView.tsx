@@ -101,7 +101,15 @@ export function LogsView({ logs, searchSignal, onCopy }: LogsViewProps) {
     return result;
   }, [filtered]);
 
-  const selected = logs.find((log) => log.id === selectedId) ?? logs[0] ?? null;
+  useEffect(() => {
+    if (filtered.length === 0) {
+      if (selectedId) setSelectedId('');
+      return;
+    }
+    if (!filtered.some((log) => log.id === selectedId)) setSelectedId(filtered[0].id);
+  }, [filtered, selectedId]);
+
+  const selected = filtered.find((log) => log.id === selectedId) ?? filtered[0] ?? null;
   const showEmpty = logs.length === 0;
 
   if (showEmpty) {

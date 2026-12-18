@@ -40,7 +40,7 @@ import type {
   WorktreeInfo,
 } from '../shared/types';
 import { toErrorInfo } from '../lib/api';
-import { relativeTime, shortHash } from '../lib/format';
+import { relativeTime } from '../lib/format';
 import { ContextMenu, type ContextMenuItem } from './ContextMenu';
 import { AlertBox, ConfirmDialog } from './Modal';
 import { DeleteWorktreeModal } from './DeleteWorktreeModal';
@@ -518,10 +518,9 @@ function WorktreeDetail({
                 <span title={worktree.commit.date}>{relativeTime(worktree.commit.date)}</span>
               </div>
               <div className="commit-hash-row">
-                <code className="commit-hash">{worktree.commit.shortHash}</code>
-                <span className="mono commit-fullhash" title={worktree.commit.hash}>
-                  {shortHash(worktree.commit.hash)}
-                </span>
+                <code className="commit-hash" title={worktree.commit.hash}>
+                  {worktree.commit.shortHash}
+                </code>
               </div>
             </div>
           ) : (
@@ -831,7 +830,7 @@ export function WorktreesView({
   const linkedCount = worktrees.filter((item) => !item.isMain).length;
   const missing = worktrees.filter((item) => item.missing);
   const dirtyCount = worktrees.filter((item) => item.dirty).length;
-  const cleanCount = worktrees.filter((item) => item.state === 'clean').length;
+  const cleanCount = worktrees.filter((item) => !item.missing && item.state !== 'error' && !item.dirty).length;
   const attentionCount = worktrees.filter(
     (item) => item.missing || item.locked || item.state === 'error' || item.branchMissing,
   ).length;
@@ -843,7 +842,7 @@ export function WorktreesView({
         const haystack = `${item.name}\n${item.branch ?? ''}\n${item.path}`.toLowerCase();
         if (!haystack.includes(needle)) return false;
       }
-      if (statusFilter === 'clean' && !(item.state === 'clean' && !item.dirty)) return false;
+      if (statusFilter === 'clean' && (item.missing || item.state === 'error' || item.dirty)) return false;
       if (statusFilter === 'dirty' && !item.dirty) return false;
       if (statusFilter === 'locked' && !item.locked) return false;
       if (statusFilter === 'missing' && !item.missing) return false;

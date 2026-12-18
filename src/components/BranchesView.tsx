@@ -893,29 +893,36 @@ export function BranchesView({
 
   const baseLabel = data ? (data.mergedBaseDetached ? '当前 HEAD' : data.mergedBase || '主分支') : '主分支';
 
+  const localSorted = useMemo(() => {
+    if (!data) return [];
+    return [...data.local].sort(
+      (a, b) => Number(Boolean(b.usedBy)) - Number(Boolean(a.usedBy)) || a.name.localeCompare(b.name),
+    );
+  }, [data]);
+
+  const remoteSorted = useMemo(() => {
+    if (!data) return [];
+    return [...data.remote].sort((a, b) => a.name.localeCompare(b.name));
+  }, [data]);
+
   const localFiltered = useMemo(() => {
     if (!data) return [];
     const needle = query.trim().toLowerCase();
-    return [...data.local]
-      .sort((a, b) => Number(Boolean(b.usedBy)) - Number(Boolean(a.usedBy)) || a.name.localeCompare(b.name))
-      .filter((item) => {
-        if (!needle) return true;
-        return `${item.name}\n${item.commit?.subject ?? ''}\n${item.commit?.author ?? ''}\n${item.usedBy?.worktreeName ?? ''}`
-          .toLowerCase()
-          .includes(needle);
-      });
-  }, [data, query]);
+    return localSorted.filter((item) => {
+      if (!needle) return true;
+      return `${item.name}\n${item.commit?.subject ?? ''}\n${item.commit?.author ?? ''}\n${item.usedBy?.worktreeName ?? ''}`
+        .toLowerCase()
+        .includes(needle);
+    });
+  }, [localSorted, query]);
 
   const remoteFiltered = useMemo(() => {
-    if (!data) return [];
     const needle = query.trim().toLowerCase();
-    return [...data.remote]
-      .sort((a, b) => a.name.localeCompare(b.name))
-      .filter((item) => {
-        if (!needle) return true;
-        return `${item.name}\n${item.commit?.subject ?? ''}\n${item.commit?.author ?? ''}`.toLowerCase().includes(needle);
-      });
-  }, [data, query]);
+    return remoteSorted.filter((item) => {
+      if (!needle) return true;
+      return `${item.name}\n${item.commit?.subject ?? ''}\n${item.commit?.author ?? ''}`.toLowerCase().includes(needle);
+    });
+  }, [remoteSorted, query]);
 
   const activeFiltered = tab === 'local' ? localFiltered : remoteFiltered;
   const searchActive = Boolean(query.trim());
@@ -1276,7 +1283,7 @@ export function BranchesView({
                       className="icon-btn"
                       onClick={() => setRenameTarget(branch)}
                       disabled={Boolean(branch.usedBy)}
-                      title={branch.usedBy ? '该分支正在被工作区使用；请先在设置中切换到其他分支后再重命名' : '重命名分支'}
+                      title={branch.usedBy ? '该分支正在被工作区使用；请先在工作区中切换到其他分支后再重命名' : '重命名分支'}
                       aria-label={`重命名分支 ${branch.name}`}
                     >
                       <Pencil size={15} />

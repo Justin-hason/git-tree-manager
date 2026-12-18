@@ -10,6 +10,7 @@ import { compareGitVersions, evaluateGitEnvironment, parseGitVersion } from '../
 import { IPC_CHANNELS, parseIpcArgs } from '../electron/backend/ipc-schemas';
 import { isTrustedIpcFrame, isTrustedNavigation } from '../electron/backend/ipc-security';
 import { CURRENT_SCHEMA_VERSION, FutureSchemaError, migrateState } from '../electron/backend/migrations';
+import { folderNameProblem } from '../electron/backend/path-utils';
 import { AppService, REPOSITORY_REFRESH_CONCURRENCY, WORKTREE_SCAN_CONCURRENCY } from '../electron/backend/service';
 import { createDefaultSettings, Store, type StoredRepository } from '../electron/backend/store';
 import { parseStatusPorcelainV2, parseWorktreePorcelain } from '../electron/backend/worktree-parser';
@@ -826,6 +827,15 @@ test('GitTree hardening: concurrency, IPC validation, navigation and state migra
     assert.equal(isTrustedIpcFrame(mainFrame, null), false);
   });
 
+  await t.test('Windows reserved device names are rejected with or without extensions', async () => {
+    for (const name of ['CON', 'con.txt', 'NUL.log', 'COM1', 'com9.cache', 'LPT1.txt', 'CONIN$', 'CONOUT$.txt', 'COM¹.log']) {
+      assert.ok(folderNameProblem(name, 'win32'), `${name} should be rejected`);
+    }
+    for (const name of ['console', 'com10', 'lpt0', 'content.txt', 'nul-notes']) {
+      assert.equal(folderNameProblem(name, 'win32'), null, `${name} should be allowed`);
+    }
+  });
+
   await t.test('porcelain parsers handle worktree and status records', () => {
     const worktrees = parseWorktreePorcelain(
       'worktree /tmp/alpha\0HEAD aaaa\0branch refs/heads/main\0\0' +
@@ -1586,6 +1596,24 @@ test('GitTree v1.2 task management backend', async (t) => {
       expectCode('WORKTREE_NOT_FOUND'),
     );
     assert.deepEqual(await service.listTasks(tempWt.id), []);
+  });
+
+  await t.test('createTask validates a worktree with a single lightweight git query', async () => {
+    const originalRun = service.runner.run;
+    const calls: string[][] = [];
+    service.runner.run = async (args, options) => {
+      calls.push(args);
+      return originalRun.call(service.runner, args, options);
+    };
+    try {
+      const task = await service.createTask({ repoId, worktreeId: wtA.id, title: '单次扫描验证' });
+      assert.equal(calls.length, 1);
+      assert.deepEqual(calls[0].slice(-4), ['worktree', 'list', '--porcelain', '-z']);
+      await service.deleteTask(task.id);
+    } finally {
+      service.runner.run = originalRun;
+    }
+    assert.deepEqual((await service.listTasks(wtA.id)).map((item) => item.id), [state.taskA1!.id, state.taskA2!.id]);
   });
 
   await t.test('updates title and description, preserves immutable fields and updates updatedAt', async () => {
