@@ -2,6 +2,25 @@
 
 All notable changes to GitTree are documented in this file. The format follows [Keep a Changelog](https://keepachangelog.com/) and versions use [Semantic Versioning](https://semver.org/).
 
+## [1.4.1] — 2026-12-18
+
+### Added
+
+- **Single-file portable Windows EXE.** Added an `electron-builder` `portable` target (`npm run package:exe`) that produces `GitTree-<version>-win32-x64-portable.exe` as a standalone release asset, alongside the existing directory zip.
+- **Portable data directory.** Packaged portable builds use `PORTABLE_EXECUTABLE_DIR` to keep `data/state.json`, Worktrees and Chromium profile beside the original portable exe instead of the temporary extraction directory.
+- **Portable smoke test.** `npm run test:portable` copies the single EXE to an isolated directory, launches it, verifies it creates and persists `data` beside itself, and terminates the process tree.
+- **Release/CI assets.** Release workflow now builds, checksums (`*.exe.sha256`) and uploads both the directory zip and the portable EXE; CI runs both packaging and smoke paths.
+
+### Changed
+
+- Added `electron-builder` as a dev dependency with project-local cache under `.deps/electron-builder`.
+- README installation, data-location, build and release sections document the portable EXE and its checksum.
+
+### Testing
+
+- Portable EXE built locally (about 105.7 MB) and startup/data-path smoke passed.
+- Backend tests remain at 58; E2E, directory packaged smoke and portable smoke all pass.
+
 ## [1.4.0] — 2026-12-18
 
 _Task identity and cleanup reliability: persistent Worktree bindings, automatic path-change re-association, a global orphan-task panel, and a persistent cleanup queue. `schemaVersion` is now 3._
