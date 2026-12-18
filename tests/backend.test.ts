@@ -1,4 +1,4 @@
-﻿import assert from 'node:assert/strict';
+import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -13,7 +13,15 @@ import { CURRENT_SCHEMA_VERSION, FutureSchemaError, migrateState } from '../elec
 import { AppService, REPOSITORY_REFRESH_CONCURRENCY, WORKTREE_SCAN_CONCURRENCY } from '../electron/backend/service';
 import { createDefaultSettings, Store, type StoredRepository } from '../electron/backend/store';
 import { parseStatusPorcelainV2, parseWorktreePorcelain } from '../electron/backend/worktree-parser';
-import { MIN_GIT_VERSION, type BranchList, type RepositoryInfo, type WorktreeInfo } from '../src/shared/types';
+import {
+  MIN_GIT_VERSION,
+  WORKTREE_TASK_STATUSES,
+  type AppSettings,
+  type BranchList,
+  type RepositoryInfo,
+  type WorktreeInfo,
+  type WorktreeTask,
+} from '../src/shared/types';
 
 const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 // Keep the backend fixture outside the project's own Git worktree. Tests create plain directories
@@ -877,6 +885,7 @@ test('GitTree hardening: concurrency, IPC validation, navigation and state migra
     assert.equal(store.settings.autoRefresh, false);
     assert.equal(store.settings.refreshOnStartup, true);
     assert.equal(store.settings.terminalType, 'wt');
+    assert.deepEqual(store.tasks, []);
 
     const backupFiles = fs.readdirSync(legacyDir).filter((name) => name.startsWith('state.backup-v1-'));
     assert.equal(backupFiles.length, 1);
@@ -888,6 +897,7 @@ test('GitTree hardening: concurrency, IPC validation, navigation and state migra
     assert.equal(rewritten.settings.branchPrefix, 'feat/');
     assert.equal(rewritten.logs.length, 1);
     assert.equal(rewritten.repositories.length, 1);
+    assert.deepEqual(rewritten.tasks, []);
 
     // Loading an up-to-date file again is a no-op: no additional backup, no data loss.
     const second = new Store(legacyDir);
@@ -906,6 +916,7 @@ test('GitTree hardening: concurrency, IPC validation, navigation and state migra
       settings: { ...createDefaultSettings(path.join(currentDir, 'worktrees')), theme: 'light' as const },
       logs: [legacyLog],
       lastRepoId: 'repo-a',
+      tasks: [],
     };
     const currentPath = path.join(currentDir, 'state.json');
     const currentRaw = JSON.stringify(currentState, null, 2);
@@ -915,8 +926,297 @@ test('GitTree hardening: concurrency, IPC validation, navigation and state migra
     assert.equal(currentStore.readOnly, false);
     assert.equal(currentStore.loadWarning, null);
     assert.equal(currentStore.settings.theme, 'light');
+    assert.deepEqual(currentStore.tasks, []);
     assert.equal(fs.readFileSync(currentPath, 'utf8'), currentRaw);
     assert.deepEqual(fs.readdirSync(currentDir), ['state.json']);
+  });
+
+  await t.test('migrates shipped v1.0.1 (schemaVersion 1) state to v2 while preserving repositories, settings and logs', async () => {
+    const v101Dir = path.join(runRoot, 'migration', 'v1.0.1');
+    fs.mkdirSync(v101Dir, { recursive: true });
+    const worktreeRoot = path.join(v101Dir, 'custom-worktrees');
+    const repository: StoredRepository = {
+      id: 'repo-v101',
+      path: path.join(runRoot, 'v101-repo-not-on-disk'),
+      name: 'V101 Project',
+      addedAt: '2026-12-01T08:00:00.000Z',
+    };
+    const logs = [
+      {
+        id: 'log-v101-1',
+        timestamp: '2026-12-17T10:00:00.000Z',
+        action: 'worktree.create',
+        title: '创建新分支并建立工作区',
+        target: 'D:\\worktrees\\feature-login',
+        repoId: 'repo-v101',
+        repoName: 'V101 Project',
+        command: 'git -C "D:\\v101" worktree add -b feature/login "D:\\worktrees\\feature-login" main',
+        cwd: 'D:\\v101',
+        output: 'HEAD is now at 1234567 initial commit',
+        success: true,
+        durationMs: 842,
+      },
+      {
+        id: 'log-v101-2',
+        timestamp: '2026-12-17T10:05:00.000Z',
+        action: 'branch.delete',
+        title: '删除本地分支',
+        target: 'wip/old',
+        repoId: 'repo-v101',
+        repoName: 'V101 Project',
+        command: 'git -C "D:\\v101" branch -d wip/old',
+        cwd: 'D:\\v101',
+        output: '',
+        error: '分支还有尚未合并的提交。',
+        success: false,
+        durationMs: 120,
+      },
+    ];
+    const settings: AppSettings = {
+      ...createDefaultSettings(worktreeRoot),
+      branchPrefix: 'feat/',
+      editorCommand: 'code --wait',
+      terminalType: 'custom',
+      terminalCustomCommand: 'wt.exe',
+      theme: 'dark',
+      refreshOnStartup: false,
+      autoRefresh: true,
+      autoLoadLastRepo: false,
+    };
+    const v101State = {
+      schemaVersion: 1,
+      repositories: [repository],
+      settings,
+      logs,
+      lastRepoId: repository.id,
+    };
+    const statePath = path.join(v101Dir, 'state.json');
+    const originalRaw = JSON.stringify(v101State, null, 2);
+    write(statePath, originalRaw);
+
+    const store = new Store(v101Dir);
+    await store.load();
+    assert.equal(store.readOnly, false);
+    assert.equal(store.loadWarning, null);
+    assert.deepEqual(store.repositories, [repository]);
+    assert.deepEqual(store.settings, settings);
+    assert.deepEqual(store.logs, logs);
+    assert.equal(store.lastRepoId, repository.id);
+    assert.deepEqual(store.tasks, []);
+
+    const backups = fs.readdirSync(v101Dir).filter((name) => name.startsWith('state.backup-v1-'));
+    assert.equal(backups.length, 1);
+    const backupRaw = fs.readFileSync(path.join(v101Dir, backups[0]), 'utf8');
+    assert.equal(backupRaw, originalRaw, 'backup must contain the exact original v1.0.1 bytes');
+    assert.equal('tasks' in JSON.parse(backupRaw), false);
+
+    const rewrittenRaw = fs.readFileSync(statePath, 'utf8');
+    const rewritten = JSON.parse(rewrittenRaw);
+    assert.equal(rewritten.schemaVersion, 2);
+    assert.deepEqual(rewritten.tasks, []);
+    assert.deepEqual(rewritten.repositories, [repository]);
+    assert.deepEqual(rewritten.settings, settings);
+    assert.deepEqual(rewritten.logs, logs);
+    assert.equal(rewritten.lastRepoId, repository.id);
+    assert.equal('version' in rewritten, false);
+
+    // Reloading v2 must not create another backup or change the data.
+    const reloaded = new Store(v101Dir);
+    await reloaded.load();
+    assert.equal(reloaded.readOnly, false);
+    assert.deepEqual(reloaded.repositories, [repository]);
+    assert.deepEqual(reloaded.settings, settings);
+    assert.deepEqual(reloaded.logs, logs);
+    assert.deepEqual(reloaded.tasks, []);
+    assert.equal(fs.readdirSync(v101Dir).filter((name) => name.startsWith('state.backup-')).length, 1);
+    assert.equal(fs.readFileSync(statePath, 'utf8'), rewrittenRaw);
+  });
+
+  await t.test('fresh installs start with an empty task list and persist schemaVersion 2 with tasks', async () => {
+    const freshDir = path.join(runRoot, 'migration', 'fresh-v2');
+    fs.mkdirSync(freshDir, { recursive: true });
+    const store = new Store(freshDir);
+    await store.load();
+    assert.equal(store.readOnly, false);
+    assert.equal(store.loadWarning, null);
+    assert.deepEqual(store.repositories, []);
+    assert.deepEqual(store.logs, []);
+    assert.deepEqual(store.tasks, []);
+    assert.equal(fs.existsSync(path.join(freshDir, 'state.json')), false);
+
+    await store.persist();
+    await store.flush();
+    const saved = JSON.parse(fs.readFileSync(path.join(freshDir, 'state.json'), 'utf8'));
+    assert.equal(saved.schemaVersion, CURRENT_SCHEMA_VERSION);
+    assert.equal(saved.schemaVersion, 2);
+    assert.deepEqual(saved.tasks, []);
+    assert.deepEqual(saved.repositories, []);
+    assert.deepEqual(saved.logs, []);
+    assert.equal(saved.lastRepoId, null);
+
+    const reloaded = new Store(freshDir);
+    await reloaded.load();
+    assert.equal(reloaded.readOnly, false);
+    assert.deepEqual(reloaded.tasks, []);
+
+    // AppService keeps using Store in the same way and sees an empty task collection on a new install.
+    const service = new AppService({ dataDir: path.join(runRoot, 'migration', 'fresh-v2-service') });
+    await service.init();
+    assert.deepEqual(service.store.tasks, []);
+  });
+
+  await t.test('v2 task data round-trips through save/load and only fixed statuses survive validation', async () => {
+    assert.deepEqual([...WORKTREE_TASK_STATUSES], ['todo', 'in-progress', 'review', 'completed']);
+    const taskDir = path.join(runRoot, 'migration', 'v2-tasks');
+    fs.mkdirSync(taskDir, { recursive: true });
+    const store = new Store(taskDir);
+    await store.load();
+    const repository: StoredRepository = {
+      id: 'repo-task',
+      path: path.join(runRoot, 'task-repo-not-on-disk'),
+      name: 'Task Repo',
+      addedAt: '2026-12-18T00:00:00.000Z',
+    };
+    store.repositories = [repository];
+    store.settings = { ...store.settings, theme: 'dark', branchPrefix: 'task/' };
+    store.lastRepoId = repository.id;
+
+    const tasks: WorktreeTask[] = [
+      {
+        id: 'task-1',
+        worktreeId: 'worktree-a',
+        title: '实现任务数据层',
+        description: '扩展共享类型、PersistedState 与迁移。',
+        status: 'todo',
+        createdAt: '2026-12-18T09:00:00.000Z',
+        updatedAt: '2026-12-18T09:10:00.000Z',
+        lastOpenedAt: null,
+      },
+      {
+        id: 'task-2',
+        worktreeId: 'worktree-a',
+        title: '接入任务面板',
+        description: '',
+        status: 'in-progress',
+        createdAt: '2026-12-18T09:20:00.000Z',
+        updatedAt: '2026-12-18T09:25:00.000Z',
+        lastOpenedAt: '2026-12-18T10:00:00.000Z',
+      },
+      {
+        id: 'task-3',
+        worktreeId: 'worktree-b',
+        title: 'Review migration plan',
+        description: '第一行\n第二行，保留换行与内容。',
+        status: 'review',
+        createdAt: '2026-12-18T09:30:00.000Z',
+        updatedAt: '2026-12-18T09:40:00.000Z',
+        lastOpenedAt: '2026-12-18T10:05:00.000Z',
+      },
+      {
+        id: 'task-4',
+        worktreeId: 'worktree-c',
+        title: '完成数据层',
+        description: '所有状态均已覆盖。',
+        status: 'completed',
+        createdAt: '2026-12-18T09:45:00.000Z',
+        updatedAt: '2026-12-18T10:10:00.000Z',
+        lastOpenedAt: '2026-12-18T10:10:00.000Z',
+      },
+    ];
+    store.tasks = tasks.map((task) => ({ ...task }));
+    await store.persist();
+    await store.flush();
+
+    const statePath = path.join(taskDir, 'state.json');
+    const saved = JSON.parse(fs.readFileSync(statePath, 'utf8'));
+    assert.equal(saved.schemaVersion, 2);
+    assert.deepEqual(saved.tasks, tasks);
+    assert.deepEqual(saved.repositories, [repository]);
+    assert.equal(saved.settings.theme, 'dark');
+    assert.equal(saved.settings.branchPrefix, 'task/');
+    assert.equal(saved.lastRepoId, repository.id);
+    assert.deepEqual(fs.readdirSync(taskDir), ['state.json']);
+
+    const reloaded = new Store(taskDir);
+    await reloaded.load();
+    assert.equal(reloaded.readOnly, false);
+    assert.equal(reloaded.loadWarning, null);
+    assert.deepEqual(reloaded.tasks, tasks);
+    assert.deepEqual(reloaded.repositories, [repository]);
+    assert.equal(reloaded.lastRepoId, repository.id);
+
+    // Updating a task and persisting again keeps every task on disk.
+    reloaded.tasks[1] = {
+      ...reloaded.tasks[1],
+      status: 'completed',
+      updatedAt: '2026-12-18T11:00:00.000Z',
+      lastOpenedAt: '2026-12-18T11:00:00.000Z',
+    };
+    await reloaded.persist();
+    await reloaded.flush();
+    const third = new Store(taskDir);
+    await third.load();
+    assert.equal(third.tasks.length, 4);
+    assert.equal(third.tasks[1].status, 'completed');
+    assert.deepEqual(third.tasks.map((task) => task.id), ['task-1', 'task-2', 'task-3', 'task-4']);
+
+    // Validation: all four valid statuses survive; invalid status / incomplete / duplicate entries are dropped.
+    const outcome = migrateState(
+      {
+        schemaVersion: CURRENT_SCHEMA_VERSION,
+        repositories: [repository],
+        settings: store.settings,
+        logs: [],
+        lastRepoId: repository.id,
+        tasks: [
+          tasks[0],
+          { ...tasks[1], status: 'blocked' },
+          { id: 'incomplete-task' },
+          { ...tasks[2], id: tasks[0].id },
+          tasks[3],
+        ],
+      },
+      createDefaultSettings(taskDir),
+    );
+    assert.deepEqual(outcome.state.tasks, [tasks[0], tasks[3]]);
+    assert.equal(outcome.needsRewrite, false);
+  });
+
+  await t.test('task schema migration failures protect the original state file', async () => {
+    for (const [label, schemaVersion] of [
+      ['v1-invalid-tasks', 1],
+      ['v2-invalid-tasks', 2],
+    ] as const) {
+      const dir = path.join(runRoot, 'migration', label);
+      fs.mkdirSync(dir, { recursive: true });
+      const statePath = path.join(dir, 'state.json');
+      const raw = JSON.stringify(
+        {
+          schemaVersion,
+          repositories: [
+            { id: 'repo-safe', path: 'D:\\safe-repo', name: 'Safe Repo', addedAt: '2026-12-18T00:00:00.000Z' },
+          ],
+          settings: { theme: 'dark' },
+          logs: [{ id: 'log-safe', action: 'repo.add' }],
+          lastRepoId: 'repo-safe',
+          tasks: 'not-an-array',
+        },
+        null,
+        2,
+      );
+      write(statePath, raw);
+      const store = new Store(dir);
+      await store.load();
+      assert.equal(store.readOnly, true, label);
+      assert.match(store.loadWarning ?? '', /原始文件保持不变/);
+      assert.match(store.loadWarning ?? '', /tasks/);
+      assert.deepEqual(store.tasks, []);
+      assert.equal(fs.readFileSync(statePath, 'utf8'), raw);
+      await store.persist();
+      await store.flush();
+      assert.equal(fs.readFileSync(statePath, 'utf8'), raw);
+      assert.deepEqual(fs.readdirSync(dir), ['state.json']);
+    }
   });
 
   await t.test('future schema versions and failed migrations keep the original file untouched', async () => {
@@ -944,6 +1244,7 @@ test('GitTree hardening: concurrency, IPC validation, navigation and state migra
     assert.match(futureStore.loadWarning ?? '', /999/);
     assert.match(futureStore.loadWarning ?? '', /只读保护模式/);
     assert.equal(futureStore.repositories.length, 0);
+    assert.deepEqual(futureStore.tasks, []);
     assert.equal(fs.readFileSync(futurePath, 'utf8'), futureRaw);
     // Persisting in protection mode must not overwrite the future-version file.
     await futureStore.persist();
@@ -973,6 +1274,7 @@ test('GitTree hardening: concurrency, IPC validation, navigation and state migra
     assert.match(brokenStore.loadWarning ?? '', /原始文件保持不变/);
     assert.match(brokenStore.loadWarning ?? '', /repositories/);
     assert.equal(brokenStore.repositories.length, 0);
+    assert.deepEqual(brokenStore.tasks, []);
     assert.equal(fs.readFileSync(brokenPath, 'utf8'), brokenRaw);
     await brokenStore.persist();
     assert.equal(fs.readFileSync(brokenPath, 'utf8'), brokenRaw);
@@ -1007,4 +1309,3 @@ after(() => {
     fs.rmSync(runRoot, { recursive: true, force: true });
   }
 });
-

@@ -90,6 +90,27 @@ export interface WorktreeInfo {
   error?: string;
 }
 
+export const WORKTREE_TASK_STATUSES = ['todo', 'in-progress', 'review', 'completed'] as const;
+export type WorktreeTaskStatus = (typeof WORKTREE_TASK_STATUSES)[number];
+
+/**
+ * Local task metadata attached to one Worktree. Tasks live only in GitTree's own
+ * data/state.json and are never written into Git repositories or worktree directories.
+ */
+export interface WorktreeTask {
+  id: string;
+  /** Matches WorktreeInfo.id (derived from repository id + normalized worktree path). */
+  worktreeId: string;
+  title: string;
+  description: string;
+  status: WorktreeTaskStatus;
+  /** ISO-8601 timestamps. */
+  createdAt: string;
+  updatedAt: string;
+  /** ISO-8601 timestamp, or null when the task has never been opened. */
+  lastOpenedAt: string | null;
+}
+
 export interface RepositoryInfo {
   id: string;
   name: string;

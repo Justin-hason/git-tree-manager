@@ -41,7 +41,7 @@ GitTree 是一款本地优先的 Windows 桌面应用，把 Git Worktree 的常�
 GitTree-win32-x64/
 ├─ GitTree.exe
 └─ data/
-   ├─ state.json            # 仓库列表、设置、操作日志（带 schemaVersion）
+   ├─ state.json            # 仓库列表、设置、操作日志、Worktree 任务（带 schemaVersion）
    ├─ worktrees/            # 默认的 Worktree 存储目录（可在设置中修改）
    ├─ electron-profile/     # Electron/Chromium 界面配置与缓存
    ├─ state.backup-v*.json  # 旧格式数据迁移前自动保留的备份
@@ -214,7 +214,9 @@ GitTree 的目标是“让 Worktree 操作可视化，但不重新实现 Git 本
 
 ## 本地数据与版本迁移
 
-- 数据格式当前为 `schemaVersion: 1`。首次启动 v1.0.1 时会识别旧版 `{ "version": 1 }`，把原文件复制为 `state.backup-v1-<时间戳>.json` 后重写为 `schemaVersion` 格式；已有的仓库、设置和日志都会保留，仅补齐缺失的设置字段。
+- 数据格式当前为 `schemaVersion: 2`。在 v1 基础上新增 `tasks: []`（`WorktreeTask[]`，每个 Worktree 的本地任务元数据）；任务只写入 GitTree 自己的 `data/state.json`，不会写入 Git 仓库、`.git` 目录或 Worktree 文件夹。
+- 首次启动时会识别 v1.0.1 的 `schemaVersion: 1` 数据（以及更早的 `{ "version": 1 }`），把原文件复制为 `state.backup-v1-<时间戳>.json` 后重写为 v2 格式；已有的仓库、设置、操作日志和 `lastRepoId` 都会保留，`tasks` 初始化为空数组。
+- 任务状态固定为 `todo`、`in-progress`、`review`、`completed`；加载时只保留字段完整、ID 唯一且状态合法的任务。缺少 `tasks` 字段不会影响仓库和 Worktree 功能。
 - **未来版本保护**：如果 `state.json` 的 `schemaVersion` 高于当前应用支持的版本，应用不会将其当作空数据覆盖，也不会改写它；原文件保持不动，本次会话进入只读保护模式，并在界面顶部显示提示。
 - **迁移失败保护**：结构不合法、迁移步骤缺失等情况同样不会改写原始文件；应用以默认内存状态启动、禁止写回磁盘，并显示警告。
 - **损坏文件**：无法解析为 JSON 的文件会被重命名为 `state.corrupt-<时间戳>.json` 保留，之后才以默认状态启动。
@@ -267,7 +269,7 @@ scripts/
 
 ```powershell
 npm run typecheck      # TypeScript 严格检查
-npm test               # 29 项后端/安全/迁移测试
+npm test               # 33 项后端/安全/迁移测试
 npm run build          # 构建渲染层与主进程（生产 HTML 会注入 CSP）
 npm run test:e2e       # 重新构建并用 Playwright 驱动真实 Electron + 截图
 npm run package        # 生成 release/GitTree-win32-x64 便携版
@@ -276,7 +278,7 @@ npm run test:packaged  # 冒烟测试打包后的 exe（需先运行 test:e2e �
 
 当前验证结果：
 
-- 后端与加固测试：**29 项全部通过**
+- 后端与加固测试：**33 项全部通过**
   - 环境检测、Git 2.36.0 最低版本判断及 `GIT_VERSION` 阻止逻辑
   - 仓库导入、重定位、移除不删除文件
   - 预览冲突、三类 Worktree 创建、状态解析、分支列表/合并/占用/跟踪、查询取消、分支切换
@@ -285,6 +287,7 @@ npm run test:packaged  # 冒烟测试打包后的 exe（需先运行 test:e2e �
   - IPC 参数校验（类型、参数个数、多余字段、未转换的布尔值/数字）、未知通道拒绝
   - 导航白名单（生产入口精确匹配、开发同源匹配、前缀欺骗与非法 URL）
   - porcelain 解析、旧版 JSON 迁移与备份、当前版本不改写、未来版本/迁移失败只读保护、损坏 JSON 保留
+  - Worktree 任务数据层：v1.0.1（schemaVersion 1）→ v2 迁移并完整保留仓库/设置/日志、新安装任务为空、v2 任务保存与重载、四种固定状态与非法任务过滤、任务字段迁移失败时原文件不被覆盖
   - 设置持久化与恢复默认
 - 端到端测试：覆盖首次欢迎页、工作区列表与统计、右键菜单、详情面板、复制到剪贴板、深浅主题、列表/卡片视图、紧凑窗口（≈1120×760）无横向溢出、创建 Worktree 及目录冲突、未提交修改删除拦截与强制删除二次确认、失效记录清理、安全工作区分支切换、Notes API 空附属状态、分支创建/重命名/删除/未合并保护、远程分支、日志、设置自动保存、重启后恢复与恢复默认；所有截图位于 `screenshots/`。
 - 打包与冒烟：本地及 CI 均使用同一份打包脚本；`GitTree-1.0.1-win32-x64.zip`、SHA256 与 GitHub Release 由 Release 工作流自动生成并上传。

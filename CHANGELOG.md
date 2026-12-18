@@ -2,6 +2,19 @@
 
 All notable changes to GitTree are documented in this file. The format follows [Keep a Changelog](https://keepachangelog.com/) and versions use [Semantic Versioning](https://semver.org/).
 
+## [Unreleased] — GitTree v1.1 task data layer (phase 1)
+
+### Added
+
+- **Worktree task metadata types.** `WorktreeTask` and `WorktreeTaskStatus` (`todo`, `in-progress`, `review`, `completed`) in the shared types, with `id`, `worktreeId`, `title`, `description`, `status`, `createdAt`, `updatedAt` and `lastOpenedAt`.
+- **Persisted task storage.** `state.json` now stores a top-level `tasks: WorktreeTask[]` collection. Tasks live only in GitTree's own data file; no Git repository, `.git` metadata or worktree directory is touched.
+
+### Changed
+
+- **Schema version 2.** `CURRENT_SCHEMA_VERSION` is now 2. The new v1 → v2 migration adds `tasks: []`; the existing v1.0.1 data (repositories, settings, operation logs, `lastRepoId`) is preserved, and the original file is backed up as `state.backup-v1-*.json` before rewriting.
+- Missing `tasks` data defaults to an empty list and never blocks existing repository/worktree features. Invalid task entries (unknown status, missing required fields, duplicate IDs) are dropped while valid tasks are kept. A non-array `tasks` field is treated as a migration failure and leaves the original file untouched in read-only protection mode.
+- Backend tests extended with Worktree task types, v1.0.1 → v2 migration, fresh installs, task round-trips and task-specific migration failure cases (33 tests total).
+
 ## [1.0.1] — 2026-12-17
 
 ### Fixed

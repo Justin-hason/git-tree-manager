@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import type { AppSettings, OperationLog } from '../../src/shared/types';
+import type { AppSettings, OperationLog, WorktreeTask } from '../../src/shared/types';
 import {
   CURRENT_SCHEMA_VERSION,
   createDefaultSettings,
@@ -33,6 +33,8 @@ export class Store {
   settings: AppSettings;
   logs: OperationLog[] = [];
   lastRepoId: string | null = null;
+  /** Per-worktree task metadata. Stored only in state.json, never in Git repositories. */
+  tasks: WorktreeTask[] = [];
 
   /** True when the original state.json must not be touched (future schema or failed migration). */
   readOnly = false;
@@ -53,6 +55,7 @@ export class Store {
     this.settings = { ...this.defaultSettings };
     this.logs = [];
     this.lastRepoId = null;
+    this.tasks = [];
   }
 
   private serializeState(): string {
@@ -62,6 +65,7 @@ export class Store {
       settings: this.settings,
       logs: this.logs,
       lastRepoId: this.lastRepoId,
+      tasks: this.tasks,
     };
     return JSON.stringify(snapshot, null, 2);
   }
@@ -128,6 +132,7 @@ export class Store {
       this.settings = outcome.state.settings;
       this.logs = outcome.state.logs;
       this.lastRepoId = outcome.state.lastRepoId;
+      this.tasks = outcome.state.tasks;
 
       if (outcome.needsRewrite) {
         try {

@@ -1,6 +1,12 @@
-import type { AppSettings, OperationLog } from '../../src/shared/types';
+import {
+  WORKTREE_TASK_STATUSES,
+  type AppSettings,
+  type OperationLog,
+  type WorktreeTask,
+  type WorktreeTaskStatus,
+} from '../../src/shared/types';
 
-export const CURRENT_SCHEMA_VERSION = 1;
+export const CURRENT_SCHEMA_VERSION = 2;
 export const MAX_LOGS = 400;
 
 export interface StoredRepository {
@@ -16,6 +22,8 @@ export interface PersistedState {
   settings: AppSettings;
   logs: OperationLog[];
   lastRepoId: string | null;
+  /** Local task metadata per worktree. Added in schemaVersion 2. */
+  tasks: WorktreeTask[];
 }
 
 /** Raised when state.json was written by a newer GitTree with an unknown schemaVersion. */
@@ -100,6 +108,46 @@ export function sanitizeLogs(input: unknown): OperationLog[] {
     .slice(0, MAX_LOGS);
 }
 
+/**
+ * Keep valid task records and drop malformed entries. A missing `tasks` collection is
+ * treated as empty by migrateState, so older/minimal state files never break repositories.
+ */
+export function sanitizeTasks(input: unknown): WorktreeTask[] {
+  if (!Array.isArray(input)) return [];
+  const allowedStatuses = new Set<string>(WORKTREE_TASK_STATUSES);
+  const seenIds = new Set<string>();
+  const tasks: WorktreeTask[] = [];
+  for (const item of input) {
+    if (!isPlainObject(item)) continue;
+    const id = item.id;
+    const worktreeId = item.worktreeId;
+    const title = item.title;
+    const description = item.description;
+    const status = item.status;
+    const createdAt = item.createdAt;
+    const updatedAt = item.updatedAt;
+    const lastOpenedAt = item.lastOpenedAt;
+    if (typeof id !== 'string' || !id || typeof worktreeId !== 'string' || !worktreeId) continue;
+    if (typeof title !== 'string' || typeof description !== 'string') continue;
+    if (typeof status !== 'string' || !allowedStatuses.has(status)) continue;
+    if (typeof createdAt !== 'string' || typeof updatedAt !== 'string') continue;
+    if (lastOpenedAt !== null && lastOpenedAt !== undefined && typeof lastOpenedAt !== 'string') continue;
+    if (seenIds.has(id)) continue;
+    seenIds.add(id);
+    tasks.push({
+      id,
+      worktreeId,
+      title,
+      description,
+      status: status as WorktreeTaskStatus,
+      createdAt,
+      updatedAt,
+      lastOpenedAt: lastOpenedAt ?? null,
+    });
+  }
+  return tasks;
+}
+
 type RawState = Record<string, unknown>;
 type MigrationStep = (state: RawState) => RawState;
 
@@ -107,9 +155,15 @@ type MigrationStep = (state: RawState) => RawState;
  * Each key N is the step that upgrades schemaVersion N-1 -> N.
  * Version 1 is the first released schema. The identity step lets unversioned files
  * and the earlier `{ version: 1 }` format flow through the same normalization path.
+ * Version 2 adds the per-worktree `tasks` collection (empty for existing v1 data).
  */
 const MIGRATIONS: Record<number, MigrationStep> = {
   1: (state) => state,
+  2: (state) => {
+    // Preserve an existing tasks field (validated below) or create the empty collection.
+    if (Object.prototype.hasOwnProperty.call(state, 'tasks')) return state;
+    return { ...state, tasks: [] };
+  },
 };
 
 function isPlainObject(value: unknown): value is RawState {
@@ -179,6 +233,9 @@ export function migrateState(input: unknown, defaults: AppSettings): MigrationOu
   if ('settings' in working && working.settings !== undefined && !isPlainObject(working.settings)) {
     throw new MigrationError('settings 字段格式不正确，应为对象。');
   }
+  if ('tasks' in working && working.tasks !== undefined && !Array.isArray(working.tasks)) {
+    throw new MigrationError('tasks 字段格式不正确，应为数组。');
+  }
 
   const repositories = sanitizeRepositories(working.repositories);
   const settings = sanitizeSettings(
@@ -186,6 +243,7 @@ export function migrateState(input: unknown, defaults: AppSettings): MigrationOu
     defaults,
   );
   const logs = sanitizeLogs(working.logs);
+  const tasks = sanitizeTasks(working.tasks);
   const candidateLast = typeof working.lastRepoId === 'string' ? working.lastRepoId : null;
   const lastRepoId = candidateLast && repositories.some((repo) => repo.id === candidateLast) ? candidateLast : null;
 
@@ -195,6 +253,7 @@ export function migrateState(input: unknown, defaults: AppSettings): MigrationOu
     settings,
     logs,
     lastRepoId,
+    tasks,
   };
   const needsRewrite =
     !hasSchemaVersion || hasLegacyVersion || version !== CURRENT_SCHEMA_VERSION;
