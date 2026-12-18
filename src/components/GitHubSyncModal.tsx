@@ -232,6 +232,11 @@ export function GitHubSyncModal({
                         </div>
                         <div className="gh-sync-meta gh-sync-path" title={worktree.worktreePath}>{worktree.worktreePath}</div>
                         <div className="gh-sync-suggestion">{worktree.error || suggestion(worktree)}</div>
+                        {worktree.conflictFiles.length > 0 ? (
+                          <div className="gh-sync-conflicts">
+                            冲突文件：{worktree.conflictFiles.join('、')}
+                          </div>
+                        ) : null}
                       </div>
                       <div className="gh-sync-actions">
                         {(['pull', 'push', 'merge', 'fetch'] as GitHubSyncAction[]).map((action) => (

@@ -230,6 +230,31 @@ export interface GitHubCommit {
   parents: string[];
 }
 
+export interface GitHubCommitFile {
+  filename: string;
+  previousFilename: string | null;
+  status: string;
+  additions: number;
+  deletions: number;
+  changes: number;
+  patch: string | null;
+}
+
+export interface GitHubCommitDetail {
+  sha: string;
+  message: string;
+  authorLogin: string | null;
+  authorName: string | null;
+  authoredAt: string | null;
+  committedAt: string | null;
+  htmlUrl: string;
+  parents: string[];
+  stats: { additions: number; deletions: number; total: number };
+  files: GitHubCommitFile[];
+  fromCache?: boolean;
+  warning?: string;
+}
+
 export interface GitHubPullRequest {
   number: number;
   title: string;
@@ -620,6 +645,7 @@ export interface RendererApi {
     refreshRepository(fullName: string): Promise<ApiResult<GitHubRepositoryDetail>>;
     graph(fullName: string): Promise<ApiResult<GitHubRepositoryGraph>>;
     loadHistory(fullName: string, months: number): Promise<ApiResult<GitHubRepositoryGraph>>;
+    commitDetail(fullName: string, sha: string): Promise<ApiResult<GitHubCommitDetail>>;
     localRepositories(): Promise<ApiResult<GitHubLocalRepository[]>>;
     setLocalAssociations(fullName: string, repoIds: string[]): Promise<ApiResult<GitHubRepositoryGraph>>;
     syncAnalysis(fullName: string): Promise<ApiResult<GitHubSyncRepositoryAnalysis[]>>;

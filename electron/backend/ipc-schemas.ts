@@ -253,6 +253,7 @@ export const IPC_ARG_PARSERS: Record<string, ArgParser> = {
   'github:repo-refresh': exact(githubRepoNameSchema),
   'github:graph': exact(githubRepoNameSchema),
   'github:history': exact(githubRepoNameSchema, z.number().int().min(1).max(60)),
+  'github:commit-detail': exact(githubRepoNameSchema, z.string().regex(/^[0-9a-fA-F]{7,40}$/, 'invalid commit sha')),
   'github:local-repos': zeroArgs,
   'github:associations-set': exact(
     githubRepoNameSchema,

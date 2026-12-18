@@ -7,6 +7,7 @@ import type {
   GitHubAddedRepository,
   GitHubBranch,
   GitHubCommit,
+  GitHubCommitDetail,
   GitHubLocalRepository,
   GitHubPullRequest,
   GitHubRelease,
@@ -34,6 +35,7 @@ interface CachedGitHubRepository {
   branches: GitHubBranch[];
   commits: GitHubCommit[];
   pullRequests: GitHubPullRequest[];
+  commitDetails: Record<string, GitHubCommitDetail>;
 }
 
 interface GitHubCacheFile {
@@ -137,6 +139,7 @@ export class GitHubService {
         };
         for (const entry of Object.values(this.cache.repositories)) {
           entry.historyMonths = Number.isFinite(entry.historyMonths) ? Math.min(60, Math.max(1, entry.historyMonths)) : 2;
+          entry.commitDetails = entry.commitDetails ?? {};
         }
         return;
       }
@@ -312,6 +315,7 @@ export class GitHubService {
         branches: [],
         commits: [],
         pullRequests: [],
+        commitDetails: {},
       };
       this.cache.repositories[key] = entry;
     } else {
@@ -557,5 +561,29 @@ export class GitHubService {
       throw new AppError('GITHUB_REPO_NOT_ADDED', '该仓库尚未添加到 GitHub 项目列表。', fullName, '请先添加该仓库。');
     }
     return (await this.resolveLocalRepositories(found.entry.info.fullName)).repositories;
+  }
+
+  async getCommitDetail(fullName: string, sha: string): Promise<GitHubCommitDetail> {
+    await this.ensureCache();
+    const found = this.findEntry(normalizeFullName(fullName));
+    if (!found) {
+      throw new AppError('GITHUB_REPO_NOT_ADDED', '该仓库尚未添加到 GitHub 项目列表。', fullName, '请先添加该仓库。');
+    }
+    if (!/^[0-9a-fA-F]{7,40}$/.test(sha)) {
+      throw new AppError('INVALID_GITHUB_COMMIT_SHA', 'Commit SHA 格式不正确。');
+    }
+    const key = sha.toLowerCase();
+    const cached = found.entry.commitDetails[key];
+    try {
+      const client = await this.getClient();
+      const fresh = await client.getCommitDetail(found.entry.info.fullName, sha);
+      found.entry.commitDetails[key] = { ...fresh, fromCache: false };
+      await this.saveCache();
+      return { ...fresh, fromCache: false };
+    } catch (error) {
+      const appError = toAppError(error);
+      if (cached) return { ...cached, fromCache: true, warning: appError.message };
+      throw appError;
+    }
   }
 }

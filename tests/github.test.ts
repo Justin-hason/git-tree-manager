@@ -142,6 +142,30 @@ function createMockFetch(options: { fail?: boolean } = {}) {
     if (pathname === '/repos/octo/demo/branches') return jsonResponse(payloads.branches, 200, { etag: 'branches-etag' });
     if (pathname === '/repos/octo/demo/pulls') return jsonResponse(payloads.pulls, 200, { etag: 'pulls-etag' });
     if (pathname === '/repos/octo/demo/commits') return jsonResponse(payloads.commits, 200, { etag: 'commits-etag' });
+    if (pathname === '/repos/octo/demo/commits/abcdef1') {
+      return jsonResponse({
+        sha: 'abcdef1',
+        html_url: 'https://github.com/octo/demo/commit/sha-1',
+        commit: {
+          message: 'Initial commit',
+          author: { name: 'Octo', date: '2026-12-01T10:00:00Z' },
+          committer: { date: '2026-12-01T10:00:00Z' },
+        },
+        author: { login: 'octo' },
+        parents: [],
+        stats: { additions: 3, deletions: 1, total: 4 },
+        files: [
+          {
+            filename: 'README.md',
+            status: 'modified',
+            additions: 3,
+            deletions: 1,
+            changes: 4,
+            patch: '@@ -1 +1 @@\n-old\n+new',
+          },
+        ],
+      });
+    }
     return jsonResponse({ message: 'not found' }, 404);
   };
   return { fetchImpl, calls };
@@ -241,6 +265,11 @@ test('GitHubService validates PAT, caches repositories and preserves data when o
     assert.ok(graph.nodes.some((node) => node.id === 'release:10'));
     const history = await service.loadRepositoryHistory('octo/demo', 6);
     assert.equal(history.historyMonths, 6);
+    const commitDetail = await service.getCommitDetail('octo/demo', 'abcdef1');
+    assert.equal(commitDetail.fromCache, false);
+    assert.equal(commitDetail.files.length, 1);
+    assert.equal(commitDetail.files[0].filename, 'README.md');
+    assert.match(commitDetail.files[0].patch ?? '', /\+new/);
 
     const offline = new GitHubService({ dataDir: dir, vault, fetchImpl: async () => { throw new Error('offline'); } });
     const cached = await offline.getRepositoryDetail('octo/demo');
@@ -250,6 +279,10 @@ test('GitHubService validates PAT, caches repositories and preserves data when o
     assert.equal(refreshed.fromCache, true);
     assert.ok(refreshed.warning);
     assert.equal(refreshed.releases.length, 1);
+    const cachedCommit = await offline.getCommitDetail('octo/demo', 'abcdef1');
+    assert.equal(cachedCommit.fromCache, true);
+    assert.ok(cachedCommit.warning);
+    assert.equal(cachedCommit.files.length, 1);
 
     const cacheRaw = fs.readFileSync(path.join(dir, 'github-cache.json'), 'utf8');
     assert.equal(cacheRaw.includes('ghp_test_token'), false);
@@ -477,6 +510,7 @@ test('GitHub IPC schemas accept owner/repo and reject malformed repository names
   assert.deepEqual(parseIpcArgs('github:connect', ['ghp_test_token']), ['ghp_test_token']);
   assert.deepEqual(parseIpcArgs('github:graph', ['octo/demo']), ['octo/demo']);
   assert.deepEqual(parseIpcArgs('github:history', ['octo/demo', 6]), ['octo/demo', 6]);
+  assert.deepEqual(parseIpcArgs('github:commit-detail', ['octo/demo', 'abcdef1']), ['octo/demo', 'abcdef1']);
   for (const args of [[], ['demo'], ['octo/demo/extra'], ['octo/demo', 'extra'], [null]]) {
     assert.throws(
       () => parseIpcArgs('github:repo-add', args),
@@ -492,6 +526,12 @@ test('GitHub IPC schemas accept owner/repo and reject malformed repository names
   for (const args of [[], ['octo/demo'], ['octo/demo', 0], ['octo/demo', 61], ['octo/demo', 1.5]]) {
     assert.throws(
       () => parseIpcArgs('github:history', args),
+      (error: unknown) => error instanceof AppError && error.code === 'INVALID_IPC_ARGS',
+    );
+  }
+  for (const args of [[], ['octo/demo'], ['octo/demo', 'not-a-sha'], ['octo/demo', 'sha-1', 'extra']]) {
+    assert.throws(
+      () => parseIpcArgs('github:commit-detail', args),
       (error: unknown) => error instanceof AppError && error.code === 'INVALID_IPC_ARGS',
     );
   }

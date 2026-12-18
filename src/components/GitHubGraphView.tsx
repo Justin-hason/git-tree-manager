@@ -1,11 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Minus, Plus, RotateCcw, X } from 'lucide-react';
 import type {
+  GitHubCommitDetail,
   GitHubGraphNode,
   GitHubRepositoryDetail,
   GitHubRepositoryGraph,
 } from '../shared/types';
 import { relativeTime } from '../lib/format';
+import { call, toErrorInfo } from '../lib/api';
 import { AlertBox } from './Modal';
 
 const LEFT = 48;
@@ -67,6 +69,9 @@ export function GitHubGraphView({
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [visibleBranches, setVisibleBranches] = useState<Set<string>>(new Set());
   const [sourceFilter, setSourceFilter] = useState<'all' | 'remote' | 'local' | 'both'>('all');
+  const [commitDetail, setCommitDetail] = useState<GitHubCommitDetail | null>(null);
+  const [commitDetailLoading, setCommitDetailLoading] = useState(false);
+  const [commitDetailError, setCommitDetailError] = useState<string | null>(null);
   const scrollerRef = useRef<HTMLDivElement>(null);
   const dragRef = useRef<{ x: number; y: number; left: number; top: number } | null>(null);
 
@@ -162,6 +167,36 @@ export function GitHubGraphView({
     const height = TOP + (highestLane + 1) * LANE_HEIGHT + 86;
     return { commitNodes, positions, width, height };
   }, [graph, detail]);
+
+  const selectedCommitSha = useMemo(() => {
+    if (!graph || !selectedId) return null;
+    const node = graph.nodes.find((item) => item.id === selectedId);
+    return node && (node.type === 'commit' || node.type === 'merge') ? node.sha : null;
+  }, [graph, selectedId]);
+
+  useEffect(() => {
+    let cancelled = false;
+    setCommitDetail(null);
+    setCommitDetailError(null);
+    if (!selectedCommitSha) {
+      setCommitDetailLoading(false);
+      return;
+    }
+    setCommitDetailLoading(true);
+    void call(window.gtm.github.commitDetail(detail.info.fullName, selectedCommitSha))
+      .then((next) => {
+        if (!cancelled) setCommitDetail(next);
+      })
+      .catch((error: unknown) => {
+        if (!cancelled) setCommitDetailError(toErrorInfo(error).message);
+      })
+      .finally(() => {
+        if (!cancelled) setCommitDetailLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedCommitSha, detail.info.fullName]);
 
   if (loading && !graph) {
     return <div className="gh-graph-empty">正在构建版本演进图…</div>;
@@ -462,6 +497,36 @@ export function GitHubGraphView({
               {selectedRelease?.body ? <p className="gh-node-body">{selectedRelease.body}</p> : null}
               {selectedCommit ? <p className="gh-node-body">{selectedCommit.message}</p> : null}
               {selectedPr ? <p className="gh-node-body">{selectedPr.title}</p> : null}
+              {selectedCommit ? (
+                <div className="gh-commit-detail" data-testid="gh-commit-detail">
+                  {commitDetailLoading ? <div className="gh-node-muted">正在按需读取文件变化…</div> : null}
+                  {commitDetailError ? <div className="gh-node-muted">文件变化读取失败：{commitDetailError}</div> : null}
+                  {commitDetail?.warning ? <div className="gh-node-muted">当前展示本地缓存：{commitDetail.warning}</div> : null}
+                  {commitDetail ? (
+                    <>
+                      <div className="gh-commit-stats">
+                        {commitDetail.files.length} 个文件 · +{commitDetail.stats.additions} / -{commitDetail.stats.deletions}
+                      </div>
+                      {commitDetail.files.length === 0 ? (
+                        <div className="gh-node-muted">GitHub 返回的文件变化为空。</div>
+                      ) : (
+                        <div className="gh-file-list">
+                          {commitDetail.files.map((file) => (
+                            <details className="gh-file-diff" key={`${file.filename}:${file.status}`}>
+                              <summary>
+                                <span className={`gh-file-status gh-file-${file.status}`}>{file.status}</span>
+                                <span className="gh-file-name" title={file.filename}>{file.filename}</span>
+                                <span className="gh-file-count">+{file.additions} -{file.deletions}</span>
+                              </summary>
+                              {file.patch ? <pre>{file.patch}</pre> : <div className="gh-node-muted">二进制文件或差异内容过大，GitHub 未提供 patch。</div>}
+                            </details>
+                          ))}
+                        </div>
+                      )}
+                    </>
+                  ) : null}
+                </div>
+              ) : null}
               {!selectedRelease?.body && !selectedCommit && !selectedPr ? (
                 <p className="gh-node-muted">该节点没有额外的文本变更说明。</p>
               ) : null}

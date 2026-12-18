@@ -182,6 +182,7 @@ function registerIpc(): void {
   handle('github:repo-refresh', (fullName: string) => githubService.refreshRepository(fullName));
   handle('github:graph', (fullName: string) => githubService.getRepositoryGraph(fullName));
   handle('github:history', (fullName: string, months: number) => githubService.loadRepositoryHistory(fullName, months));
+  handle('github:commit-detail', (fullName: string, sha: string) => githubService.getCommitDetail(fullName, sha));
   handle('github:local-repos', () => githubService.listLocalRepositories());
   handle('github:associations-set', (fullName: string, repoIds: string[]) => githubService.setLocalAssociations(fullName, repoIds));
   handle('github:sync-analysis', async (fullName: string) =>

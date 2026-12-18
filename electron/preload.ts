@@ -55,6 +55,7 @@ const api: RendererApi = {
     refreshRepository: (fullName) => invoke('github:repo-refresh', fullName),
     graph: (fullName) => invoke('github:graph', fullName),
     loadHistory: (fullName, months) => invoke('github:history', fullName, months),
+    commitDetail: (fullName, sha) => invoke('github:commit-detail', fullName, sha),
     localRepositories: () => invoke('github:local-repos'),
     setLocalAssociations: (fullName, repoIds) => invoke('github:associations-set', fullName, repoIds),
     syncAnalysis: (fullName) => invoke('github:sync-analysis', fullName),

@@ -2,6 +2,7 @@ import type {
   GitHubAccount,
   GitHubBranch,
   GitHubCommit,
+  GitHubCommitDetail,
   GitHubPullRequest,
   GitHubRelease,
   GitHubRepoSummary,
@@ -289,6 +290,48 @@ export class GitHubClient {
           parents: Array.isArray(raw.parents)
             ? raw.parents.map((parent) => String((parent as { sha?: unknown }).sha ?? '')).filter(Boolean)
             : [],
+        };
+      }),
+    };
+  }
+
+  async getCommitDetail(fullName: string, sha: string): Promise<GitHubCommitDetail> {
+    const { data } = await this.request<Record<string, unknown>>(
+      this.url(`${repoPath(fullName)}/commits/${encodeURIComponent(sha)}`),
+    );
+    const commit = (data.commit as Record<string, unknown> | undefined) ?? {};
+    const author = (commit.author as Record<string, unknown> | undefined) ?? {};
+    const committer = (commit.committer as Record<string, unknown> | undefined) ?? {};
+    const stats = (data.stats as Record<string, unknown> | undefined) ?? {};
+    const rawFiles = Array.isArray(data.files) ? data.files : [];
+    return {
+      sha: String(data.sha ?? sha),
+      message: String(commit.message ?? ''),
+      authorLogin: (data.author as { login?: unknown } | null | undefined)?.login
+        ? String((data.author as { login: unknown }).login)
+        : null,
+      authorName: author.name ? String(author.name) : null,
+      authoredAt: author.date ? String(author.date) : null,
+      committedAt: committer.date ? String(committer.date) : null,
+      htmlUrl: String(data.html_url ?? ''),
+      parents: Array.isArray(data.parents)
+        ? data.parents.map((parent) => String((parent as { sha?: unknown }).sha ?? '')).filter(Boolean)
+        : [],
+      stats: {
+        additions: Number(stats.additions ?? 0),
+        deletions: Number(stats.deletions ?? 0),
+        total: Number(stats.total ?? 0),
+      },
+      files: rawFiles.map((file) => {
+        const raw = file as Record<string, unknown>;
+        return {
+          filename: String(raw.filename ?? ''),
+          previousFilename: raw.previous_filename ? String(raw.previous_filename) : null,
+          status: String(raw.status ?? 'modified'),
+          additions: Number(raw.additions ?? 0),
+          deletions: Number(raw.deletions ?? 0),
+          changes: Number(raw.changes ?? 0),
+          patch: raw.patch == null ? null : String(raw.patch),
         };
       }),
     };
