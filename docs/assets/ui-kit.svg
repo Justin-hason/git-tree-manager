@@ -1,0 +1,129 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 620" role="img" aria-label="GitTree UI 组件图鉴">
+  <defs>
+    <linearGradient id="page" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#fff8fb"/>
+      <stop offset="1" stop-color="#eaf8f4"/>
+    </linearGradient>
+    <linearGradient id="pink" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#e45b88"/>
+      <stop offset="1" stop-color="#ffa7c2"/>
+    </linearGradient>
+    <linearGradient id="mint" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#2fae8f"/>
+      <stop offset="1" stop-color="#9de7d7"/>
+    </linearGradient>
+  </defs>
+  <rect width="1200" height="620" rx="30" fill="#f7f4f6"/>
+  <text x="52" y="64" font-family="Microsoft YaHei, Segoe UI, sans-serif" font-size="13" font-weight="700" letter-spacing="2" fill="#b24c72">GITREE UI KIT</text>
+  <text x="52" y="99" font-family="Microsoft YaHei, Segoe UI, sans-serif" font-size="27" font-weight="700" fill="#2a2026">粉色 × 薄荷绿 · 轻量、低噪声、有生命感</text>
+
+  <!-- light panel -->
+  <g transform="translate(42 132)">
+    <rect width="546" height="438" rx="24" fill="url(#page)" stroke="#ecdfe5"/>
+    <text x="28" y="42" font-family="Microsoft YaHei, Segoe UI, sans-serif" font-size="11" font-weight="700" fill="#b24c72">LIGHT THEME</text>
+    <!-- buttons -->
+    <rect x="28" y="62" width="168" height="46" rx="15" fill="url(#pink)"/>
+    <circle cx="53" cy="85" r="8" fill="#fff" opacity="0.28"/>
+    <path d="M49 85h8m-4-4v8" stroke="#fff" stroke-width="2" stroke-linecap="round"/>
+    <text x="70" y="90" font-family="Microsoft YaHei, Segoe UI, sans-serif" font-size="13" font-weight="700" fill="#fff">打开本机项目</text>
+    <rect x="208" y="62" width="168" height="46" rx="15" fill="#fff" stroke="#b9e4da"/>
+    <circle cx="233" cy="85" r="8" fill="#e7f8f2"/>
+    <path d="m230 87 4-4 3 3" stroke="#2fae8f" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+    <text x="250" y="90" font-family="Microsoft YaHei, Segoe UI, sans-serif" font-size="13" font-weight="700" fill="#237e6a">查看云端项目</text>
+    <rect x="388" y="62" width="118" height="46" rx="15" fill="#fff" stroke="#f0ccd8"/>
+    <text x="447" y="90" text-anchor="middle" font-family="Microsoft YaHei, Segoe UI, sans-serif" font-size="13" fill="#b24c72">取消</text>
+
+    <!-- chips -->
+    <g transform="translate(28 132)" font-family="Microsoft YaHei, Segoe UI, sans-serif" font-size="11">
+      <rect width="58" height="28" rx="14" fill="#fde9f1" stroke="#efc0d0"/><text x="29" y="18" text-anchor="middle" fill="#b24c72">全部</text>
+      <rect x="66" width="92" height="28" rx="14" fill="#fff" stroke="#e3d8de"/><text x="112" y="18" text-anchor="middle" fill="#6d5a66">只在云端</text>
+      <rect x="166" width="92" height="28" rx="14" fill="#e7f8f2" stroke="#b9e4da"/><text x="212" y="18" text-anchor="middle" fill="#237e6a">只在本机</text>
+      <rect x="266" width="104" height="28" rx="14" fill="#fff4df" stroke="#f0d5a5"/><text x="318" y="18" text-anchor="middle" fill="#9a6613">两边都有</text>
+    </g>
+
+    <!-- feature cards -->
+    <g transform="translate(28 184)">
+      <rect width="232" height="116" rx="18" fill="#fff" stroke="#eee1e7"/>
+      <rect x="18" y="18" width="34" height="34" rx="10" fill="#fde9f1"/>
+      <path d="M27 38h16v-7l-5-4H27Zm5-7h11" fill="none" stroke="#e45b88" stroke-width="2" stroke-linejoin="round"/>
+      <text x="64" y="38" font-family="Microsoft YaHei, Segoe UI, sans-serif" font-size="14" font-weight="700" fill="#2a2026">本机项目</text>
+      <text x="18" y="76" font-family="Microsoft YaHei, Segoe UI, sans-serif" font-size="11" fill="#85727e">打开一个项目文件夹</text>
+      <text x="18" y="98" font-family="Microsoft YaHei, Segoe UI, sans-serif" font-size="11" fill="#c73f6d">选择文件夹 →</text>
+    </g>
+    <g transform="translate(280 184)">
+      <rect width="238" height="116" rx="18" fill="#effbf7" stroke="#bee6db"/>
+      <rect x="18" y="18" width="34" height="34" rx="10" fill="#fff"/>
+      <circle cx="28" cy="35" r="3" fill="#2fae8f"/><circle cx="40" cy="28" r="3" fill="#7c6ce0"/><circle cx="40" cy="42" r="3" fill="#2fae8f"/>
+      <path d="M31 35h6M31 28l-2 5" stroke="#2fae8f" stroke-width="1.5"/>
+      <text x="64" y="38" font-family="Microsoft YaHei, Segoe UI, sans-serif" font-size="14" font-weight="700" fill="#2a2026">版本故事</text>
+      <text x="18" y="76" font-family="Microsoft YaHei, Segoe UI, sans-serif" font-size="11" fill="#85727e">沿着图看它怎么长大</text>
+      <text x="18" y="98" font-family="Microsoft YaHei, Segoe UI, sans-serif" font-size="11" fill="#237e6a">打开变化图 →</text>
+    </g>
+
+    <!-- mini version graph -->
+    <g transform="translate(28 326)">
+      <rect width="490" height="82" rx="18" fill="#fff" stroke="#eee1e7"/>
+      <path d="M72 18v48" stroke="#e45b88" stroke-width="2.4" stroke-linecap="round"/>
+      <circle cx="72" cy="28" r="7" fill="#fff" stroke="#e45b88" stroke-width="2.4"/>
+      <circle cx="72" cy="56" r="5" fill="#fff" stroke="#e45b88" stroke-width="2.2"/>
+      <path d="M108 28h330M108 56h238" stroke="#efe3e8" stroke-width="5" stroke-linecap="round"/>
+      <circle cx="438" cy="56" r="8" fill="#e45b88" stroke="#fff" stroke-width="2"/>
+      <text x="20" y="32" font-family="Microsoft YaHei, Segoe UI, sans-serif" font-size="11" fill="#85727e">v1.0</text>
+      <text x="20" y="61" font-family="Microsoft YaHei, Segoe UI, sans-serif" font-size="11" fill="#85727e">现在</text>
+      <text x="330" y="32" font-family="Microsoft YaHei, Segoe UI, sans-serif" font-size="11" fill="#85727e">打开节点看细节</text>
+    </g>
+    <text x="28" y="430" font-family="Microsoft YaHei, Segoe UI, sans-serif" font-size="10" fill="#94868f">圆角 12–18 · 低对比描边 · 粉色用于主要动作 · 薄荷绿用于安全/云端</text>
+  </g>
+
+  <!-- dark panel -->
+  <g transform="translate(612 132)">
+    <rect width="546" height="438" rx="24" fill="#211d25" stroke="#3b3342"/>
+    <text x="28" y="42" font-family="Microsoft YaHei, Segoe UI, sans-serif" font-size="11" font-weight="700" fill="#f08aaa">DARK THEME</text>
+    <rect x="28" y="62" width="168" height="46" rx="15" fill="#f08aaa"/>
+    <circle cx="53" cy="85" r="8" fill="#fff" opacity="0.2"/>
+    <path d="M49 85h8m-4-4v8" stroke="#2b101a" stroke-width="2" stroke-linecap="round"/>
+    <text x="70" y="90" font-family="Microsoft YaHei, Segoe UI, sans-serif" font-size="13" font-weight="700" fill="#2b101a">打开本机项目</text>
+    <rect x="208" y="62" width="168" height="46" rx="15" fill="#26252a" stroke="#5c8f86"/>
+    <text x="250" y="90" font-family="Microsoft YaHei, Segoe UI, sans-serif" font-size="13" font-weight="700" fill="#56c6a8">查看云端项目</text>
+    <rect x="388" y="62" width="118" height="46" rx="15" fill="#26252a" stroke="#633b4c"/>
+    <text x="447" y="90" text-anchor="middle" font-family="Microsoft YaHei, Segoe UI, sans-serif" font-size="13" fill="#f08aaa">取消</text>
+
+    <g transform="translate(28 132)" font-family="Microsoft YaHei, Segoe UI, sans-serif" font-size="11">
+      <rect width="58" height="28" rx="14" fill="#4a2b3c" stroke="#7d415b"/><text x="29" y="18" text-anchor="middle" fill="#ffb4ca">全部</text>
+      <rect x="66" width="92" height="28" rx="14" fill="#26252a" stroke="#4b4152"/><text x="112" y="18" text-anchor="middle" fill="#b1a4ad">只在云端</text>
+      <rect x="166" width="92" height="28" rx="14" fill="#1f4039" stroke="#356f61"/><text x="212" y="18" text-anchor="middle" fill="#70d6bc">只在本机</text>
+      <rect x="266" width="104" height="28" rx="14" fill="#443a24" stroke="#75643f"/><text x="318" y="18" text-anchor="middle" fill="#e5bd71">两边都有</text>
+    </g>
+
+    <g transform="translate(28 184)">
+      <rect width="232" height="116" rx="18" fill="#29242e" stroke="#3b3342"/>
+      <rect x="18" y="18" width="34" height="34" rx="10" fill="#4a2b3c"/>
+      <path d="M27 38h16v-7l-5-4H27Zm5-7h11" fill="none" stroke="#f08aaa" stroke-width="2" stroke-linejoin="round"/>
+      <text x="64" y="38" font-family="Microsoft YaHei, Segoe UI, sans-serif" font-size="14" font-weight="700" fill="#f4eff2">本机项目</text>
+      <text x="18" y="76" font-family="Microsoft YaHei, Segoe UI, sans-serif" font-size="11" fill="#b1a4ad">打开一个项目文件夹</text>
+      <text x="18" y="98" font-family="Microsoft YaHei, Segoe UI, sans-serif" font-size="11" fill="#f08aaa">选择文件夹 →</text>
+    </g>
+    <g transform="translate(280 184)">
+      <rect width="238" height="116" rx="18" fill="#1f4039" stroke="#356f61"/>
+      <rect x="18" y="18" width="34" height="34" rx="10" fill="#26252a"/>
+      <circle cx="28" cy="35" r="3" fill="#56c6a8"/><circle cx="40" cy="28" r="3" fill="#b29af3"/><circle cx="40" cy="42" r="3" fill="#56c6a8"/>
+      <path d="M31 35h6M31 28l-2 5" stroke="#56c6a8" stroke-width="1.5"/>
+      <text x="64" y="38" font-family="Microsoft YaHei, Segoe UI, sans-serif" font-size="14" font-weight="700" fill="#f4eff2">版本故事</text>
+      <text x="18" y="76" font-family="Microsoft YaHei, Segoe UI, sans-serif" font-size="11" fill="#c0d5cc">沿着图看它怎么长大</text>
+      <text x="18" y="98" font-family="Microsoft YaHei, Segoe UI, sans-serif" font-size="11" fill="#70d6bc">打开变化图 →</text>
+    </g>
+
+    <g transform="translate(28 326)">
+      <rect width="490" height="82" rx="18" fill="#29242e" stroke="#3b3342"/>
+      <path d="M72 18v48" stroke="#f08aaa" stroke-width="2.4" stroke-linecap="round"/>
+      <circle cx="72" cy="28" r="7" fill="#29242e" stroke="#f08aaa" stroke-width="2.4"/>
+      <circle cx="72" cy="56" r="5" fill="#29242e" stroke="#f08aaa" stroke-width="2.2"/>
+      <path d="M108 28h330M108 56h238" stroke="#3b3342" stroke-width="5" stroke-linecap="round"/>
+      <circle cx="438" cy="56" r="8" fill="#f08aaa" stroke="#29242e" stroke-width="2"/>
+      <text x="20" y="32" font-family="Microsoft YaHei, Segoe UI, sans-serif" font-size="11" fill="#b1a4ad">v1.0</text>
+      <text x="20" y="61" font-family="Microsoft YaHei, Segoe UI, sans-serif" font-size="11" fill="#b1a4ad">现在</text>
+      <text x="330" y="32" font-family="Microsoft YaHei, Segoe UI, sans-serif" font-size="11" fill="#b1a4ad">打开节点看细节</text>
+    </g>
+    <text x="28" y="430" font-family="Microsoft YaHei, Segoe UI, sans-serif" font-size="10" fill="#94868f">深色底降低亮度 · 粉色降低饱和 · 薄荷绿保持辨识度</text>
+  </g>
+</svg>
