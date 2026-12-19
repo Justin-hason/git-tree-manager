@@ -42,7 +42,7 @@ export function StartView({
           </div>
         </div>
         <div className="start-hero-art">
-          <YayaAvatar size={190} mood={guide.mood} />
+          <YayaAvatar size={190} mood={guide.mood} variant="illustration" />
           <span className="start-hero-name">芽芽 · 你的版本向导</span>
           <span className="start-bubble" aria-live="polite" key={guide.text}>{guide.text}</span>
           <span className="start-hero-spark start-spark-one">✦</span>

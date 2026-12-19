@@ -8,7 +8,16 @@
 
 一款 Local-first 的 Windows 桌面 Git 工具：用一张可交互的版本演进图理解 GitHub 项目，同时管理本地仓库与 Worktree。
 
-<img src="docs/assets/yaya.png" alt="芽芽 — GitTree 的版本向导" width="170" />
+<table>
+  <tr>
+    <td align="center"><img src="docs/assets/yaya.png" alt="芽芽 · 白天版" width="150" /></td>
+    <td align="center"><img src="docs/assets/yaya-night.png" alt="芽芽 · 夜间版" width="150" /></td>
+  </tr>
+  <tr>
+    <td align="center"><sub>芽芽 · 白天版</sub></td>
+    <td align="center"><sub>芽芽 · 夜间版（深色主题自动切换）</sub></td>
+  </tr>
+</table>
 
 当前版本：**v1.9.0** · 面向非专业用户的“看得懂”版本管理。
 

@@ -7,6 +7,7 @@ All notable changes to GitTree are documented in this file. The format follows [
 ### Changed
 
 - **New Yaya illustration.** Replaced the drawn mascot with the user-supplied pink-haired cat-ear illustration. It is used as a circular avatar in the Start page, GitHub connection/empty states, welcome visual, and graph key nodes; README banner/hero references were updated and the old mascot component was removed.
+- **Light/night avatars with feature extraction.** Extracted head-and-shoulders crops from both supplied illustrations for small UI avatars (44–92px), while keeping the full illustration for the Start hero. Light and night artwork switch automatically with the app theme; navigation glyph accents use the extracted hair/bow/eye palette.
 
 ## [1.9.0] — 2026-12-19
 

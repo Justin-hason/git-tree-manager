@@ -55,6 +55,10 @@
   --mascot-pink: #f3a6ba;
   --mascot-mint: #8fdcc9;
   --mascot-ink: #6f4e5c;
+  --yaya-hair: #f3a6ba;
+  --yaya-bow: #8fdcc9;
+  --yaya-eye: #69c9be;
+  --yaya-bell: #e6b95c;
 }
 
 :root[data-theme="dark"] {
@@ -106,6 +110,10 @@
   --mascot-pink: #d989a1;
   --mascot-mint: #6fc5b2;
   --mascot-ink: #4b3944;
+  --yaya-hair: #c99bd8;
+  --yaya-bow: #87d9d2;
+  --yaya-eye: #8fc9dd;
+  --yaya-bell: #d7b85e;
 }
 
 /* ==========================================================================
@@ -3624,11 +3632,20 @@ kbd {
 .yaya-avatar {
   display: block;
   flex: 0 0 auto;
-  object-fit: cover;
-  object-position: 50% 26%;
-  border-radius: 50%;
-  background: #fff;
-  box-shadow: 0 8px 22px rgba(199, 63, 109, 0.18);
+  overflow: visible;
+  filter: drop-shadow(0 8px 18px rgba(199, 63, 109, 0.16));
+}
+
+.yaya-img-night {
+  display: none;
+}
+
+:root[data-theme="dark"] .yaya-img-light {
+  display: none;
+}
+
+:root[data-theme="dark"] .yaya-img-night {
+  display: inline;
 }
 
 .gh-connect-mascot {
@@ -7614,6 +7631,7 @@ kbd {
   position: relative;
   flex: 0 0 auto;
   padding-right: 24px;
+  padding-bottom: 22px;
 }
 
 .start-hero-spark {
@@ -7626,7 +7644,7 @@ kbd {
 .start-hero-name {
   position: absolute;
   left: 50%;
-  bottom: -4px;
+  bottom: 0;
   transform: translateX(-50%);
   white-space: nowrap;
   padding: 3px 9px;
