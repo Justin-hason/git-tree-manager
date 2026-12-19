@@ -49,7 +49,7 @@ Git 很强，但“理解一个项目正在发生什么”往往很费力。
 | **本地优先** | 不依赖开发方服务器；GitHub 请求由你的电脑直接发往官方 API，缓存和凭据都留在本机。 |
 | **安全同步** | 同步前先预览命令、影响和风险，再执行一次性确认；默认绝不自动 Pull / Push / Merge。 |
 | **低噪声界面** | 图形符号优先，长文本按需展开；节点标签自动避让；浅色和深色都有克制、清晰的层次。 |
-| **一点点二次元** | 粉色 + 薄荷绿视觉体系，以及原创的“树芽灵”品牌形象——可爱，但不会抢走工作区的注意力。 |
+| **一点点二次元** | 粉色 + 薄荷绿视觉体系，以及原创的Q版向导“芽芽”——可爱，但不会抢走工作区的注意力。 |
 
 > 不是“换皮的 Git 命令管理器”，而是**通过图形理解项目发展**的本地桌面工具。
 
@@ -105,11 +105,11 @@ flowchart LR
 
 <img src="docs/assets/version-graph-preview.svg" alt="版本演进图示意" width="100%" />
 
-- 横向时间轴，默认展示最近 **2 个月**；可渐进加载到 6 / 12 / 24 / 60 个月。
+- 竖向时间轴：旧版本在上、新版本在下；默认展示最近 **2 个月**，可渐进加载到 6 / 12 / 24 / 60 个月。
 - Release / Tag、Branch / PR / Merge、Commit / 文件变更分层展示。
 - 平滑连线表达父子提交、Release → Tag → Commit、Branch → Commit、PR → Merge 关系。
 - 支持缩放、拖动、回到最新、分支筛选、来源筛选。
-- 标签按横向位置自动避让；默认隐藏 Commit 文本，让节点符号成为主角。
+- 标签自动避让；Release、Tag、Merge 和当前选中节点使用Q版“芽芽”形象，普通改动使用大号几何符号。
 - 缩放后逐步增加信息密度；大型仓库的布局计算使用 memo 缓存。
 
 ### 2. 节点详情：点一下，就知道它是什么
@@ -156,10 +156,10 @@ flowchart LR
   </tr>
   <tr>
     <td><img src="screenshots/16-github-connect.png" alt="GitHub 项目连接页" /></td>
-    <td><img src="screenshots/01-welcome-light.png" alt="GitTree 欢迎页与树芽灵" /></td>
+    <td><img src="screenshots/01-welcome-light.png" alt="GitTree 开始页与芽芽" /></td>
   </tr>
   <tr>
-    <td><sub>GitHub 项目：PAT 安全接入与树芽灵</sub></td>
+    <td><sub>GitHub 项目：PAT 安全接入与芽芽</sub></td>
     <td><sub>开始页：先看懂，再动手</sub></td>
   </tr>
 </table>
@@ -218,7 +218,7 @@ flowchart LR
 GitTree 希望像一款“可以每天打开的桌面应用”，而不是企业后台：
 
 - **配色**：暖白 + 粉色 `#e45b88` + 薄荷绿 `#2fae8f`；深色主题降低饱和度，避免荧光感。
-- **品牌形象**：原创“树芽灵”——一只头上长着枝芽的小精灵，出现在欢迎页、GitHub 连接页和空状态。
+- **品牌形象**：原创Q版向导“芽芽”——粉发猫耳、薄荷蝴蝶结，出现在开始页、GitHub 连接页、空状态和版本图关键节点。
 - **低噪声**：默认只展示必要信息；次要功能进入菜单或按需展开；避免大量边框、图标和徽章。
 - **动效**：页面切换、卡片进入、抽屉展开使用轻盈动效；支持 `prefers-reduced-motion`。
 - **响应式**：窄窗口下版本图与详情抽屉自动上下排列；图形仍保持清晰层次。
@@ -354,7 +354,7 @@ src/
     GitHubView.tsx        # GitHub 项目工作区
     GitHubGraphView.tsx   # 版本演进图与节点详情
     GitHubSyncModal.tsx   # 同步预览与确认
-    BrandMascot.tsx       # 树芽灵原创形象
+    YayaAvatar.tsx        # 芽芽原创Q版形象
     WorktreesView.tsx     # 本地 Worktree 管理
   styles.css              # 粉色 + 薄荷绿视觉体系
 tests/

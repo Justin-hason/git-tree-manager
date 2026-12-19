@@ -1,6 +1,6 @@
 import { ArrowRight, Clock3, FolderOpen, GitBranch, Layers, Lock, ShieldCheck, Sparkles } from 'lucide-react';
 import type { RepositoryInfo } from '../shared/types';
-import { BrandMascot } from './BrandMascot';
+import { YayaAvatar } from './YayaAvatar';
 
 export function StartView({
   repos,
@@ -32,7 +32,8 @@ export function StartView({
           </div>
         </div>
         <div className="start-hero-art">
-          <BrandMascot size={190} />
+          <YayaAvatar size={190} mood="celebrate" />
+          <span className="start-hero-name">芽芽 · 你的版本向导</span>
           <span className="start-hero-spark start-spark-one">✦</span>
           <span className="start-hero-spark start-spark-two">✧</span>
         </div>

@@ -46,7 +46,7 @@ import { AlertBox, ConfirmDialog } from './Modal';
 import { DeleteWorktreeModal } from './DeleteWorktreeModal';
 import { SwitchBranchModal } from './SwitchBranchModal';
 import { WorktreeTasksPanel } from './WorktreeTasksPanel';
-import { BrandMascot } from './BrandMascot';
+import { YayaAvatar } from './YayaAvatar';
 
 type ViewMode = 'list' | 'card';
 type StatusFilter = 'all' | 'clean' | 'dirty' | 'locked' | 'missing';
@@ -689,7 +689,7 @@ function Welcome({ onAddRepository, gitReady }: { onAddRepository: () => void; g
           <div className="vw-status blue"><ArrowUp size={12} /> 领先上游 1 个提交</div>
         </div>
         <div className="visual-tree-icon">
-          <BrandMascot size={58} />
+          <YayaAvatar size={58} mood="normal" />
         </div>
       </div>
     </div>

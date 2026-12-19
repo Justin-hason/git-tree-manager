@@ -3613,6 +3613,11 @@ kbd {
   filter: drop-shadow(0 10px 16px rgba(199, 63, 109, 0.14));
 }
 
+.yaya-avatar {
+  display: block;
+  overflow: visible;
+}
+
 .gh-connect-mascot {
   display: flex;
   align-items: center;
@@ -4323,7 +4328,7 @@ kbd {
 .gh-graph-scroller {
   flex: 1 1 auto;
   min-width: 0;
-  max-height: 440px;
+  max-height: 560px;
   overflow: auto;
   border: 1px solid var(--border-soft);
   border-radius: 14px;
@@ -4351,15 +4356,14 @@ kbd {
   outline: none;
 }
 
-.gh-node-is-selected,
-.gh-node.is-selected circle,
-.gh-node.is-selected rect {
+.gh-node.is-selected > circle,
+.gh-node.is-selected > rect {
   stroke: var(--gh-pink) !important;
   stroke-width: 2.4 !important;
 }
 
-.gh-node:focus-visible circle,
-.gh-node:focus-visible rect {
+.gh-node:focus-visible > circle,
+.gh-node:focus-visible > rect {
   stroke: var(--gh-pink);
   stroke-width: 2.4;
 }
@@ -4403,7 +4407,7 @@ kbd {
 
 .gh-node-drawer {
   flex: 0 0 320px;
-  max-height: 440px;
+  max-height: 560px;
   overflow: auto;
   padding: 13px 14px;
   border: 1px solid var(--border);
@@ -7559,6 +7563,20 @@ kbd {
   color: var(--accent);
   font-size: 22px;
   opacity: 0.65;
+}
+
+.start-hero-name {
+  position: absolute;
+  left: 50%;
+  bottom: -4px;
+  transform: translateX(-50%);
+  white-space: nowrap;
+  padding: 3px 9px;
+  border-radius: 999px;
+  color: var(--accent);
+  background: var(--accent-soft);
+  font-size: 10px;
+  font-weight: 650;
 }
 
 .start-spark-one {

@@ -8,12 +8,12 @@ import type {
 } from '../shared/types';
 import { relativeTime } from '../lib/format';
 import { call, toErrorInfo } from '../lib/api';
+import { YayaAvatar } from './YayaAvatar';
 import { AlertBox } from './Modal';
 
-const LEFT = 48;
-const TOP = 120;
-const LANE_HEIGHT = 48;
-const WIDTH_STEP = 48;
+const TOP = 72;
+const ROW_HEIGHT = 78;
+const LANE_GAP = 132;
 const BRANCH_COLORS = ['#e45b88', '#2fae8f', '#7c6ce0', '#d7903c', '#3f86d6', '#bf5fa6', '#4fa1a1', '#a579d6'];
 
 function shortHash(sha: string): string {
@@ -21,9 +21,9 @@ function shortHash(sha: string): string {
 }
 
 function edgePath(from: { x: number; y: number }, to: { x: number; y: number }): string {
-  const delta = Math.max(18, Math.abs(to.x - from.x) * 0.38);
-  const direction = to.x >= from.x ? 1 : -1;
-  return `M ${from.x} ${from.y} C ${from.x + delta * direction} ${from.y}, ${to.x - delta * direction} ${to.y}, ${to.x} ${to.y}`;
+  const delta = Math.max(18, Math.abs(to.y - from.y) * 0.38);
+  const direction = to.y >= from.y ? 1 : -1;
+  return `M ${from.x} ${from.y} C ${from.x} ${from.y + delta * direction}, ${to.x} ${to.y - delta * direction}, ${to.x} ${to.y}`;
 }
 
 function typeLabel(type: GitHubGraphNode['type']): string {
@@ -133,7 +133,6 @@ export function GitHubGraphView({
         guard += 1;
       }
     }
-    let highestLane = Math.max(0, nextLane - 1, ...laneBySha.values());
     for (const node of commitNodes) {
       if (node.sha && !laneBySha.has(node.sha)) {
         const lane = nextLane++;
@@ -144,26 +143,30 @@ export function GitHubGraphView({
           sha = commitBySha.get(sha)?.parents[0] ?? '';
           guard += 1;
         }
-        highestLane = Math.max(highestLane, lane);
       }
     }
 
-    const commitXs = new Map<string, number>();
+    const laneX = (lane: number): number => {
+      if (lane === 0) return 0;
+      const side = lane % 2 === 1 ? 1 : -1;
+      return side * Math.ceil(lane / 2) * LANE_GAP;
+    };
+    const yBySha = new Map<string, number>();
     commitNodes.forEach((node, index) => {
-      if (node.sha) commitXs.set(node.sha, LEFT + index * WIDTH_STEP);
+      if (node.sha) yBySha.set(node.sha, TOP + index * ROW_HEIGHT);
     });
     const dated = commitNodes
       .map((node) => ({ node, time: Date.parse(node.date ?? '') }))
       .filter((item) => Number.isFinite(item.time));
     const minTime = dated.length > 0 ? Math.min(...dated.map((item) => item.time)) : Number.NaN;
     const maxTime = dated.length > 0 ? Math.max(...dated.map((item) => item.time)) : Number.NaN;
-    const xForDate = (date: string | null): number => {
-      if (!date || !Number.isFinite(minTime) || !Number.isFinite(maxTime)) return LEFT;
+    const maxY = TOP + Math.max(0, commitNodes.length - 1) * ROW_HEIGHT;
+    const yForDate = (date: string | null): number => {
+      if (!date || !Number.isFinite(minTime) || !Number.isFinite(maxTime)) return TOP;
       const time = Date.parse(date);
-      if (!Number.isFinite(time)) return LEFT;
-      if (minTime === maxTime) return LEFT + Math.max(0, commitNodes.length - 1) * WIDTH_STEP;
-      const maxX = LEFT + Math.max(0, commitNodes.length - 1) * WIDTH_STEP;
-      return LEFT + ((time - minTime) / (maxTime - minTime)) * (maxX - LEFT);
+      if (!Number.isFinite(time)) return TOP;
+      if (minTime === maxTime) return maxY;
+      return TOP + ((time - minTime) / (maxTime - minTime)) * (maxY - TOP);
     };
     const laneForNode = (node: GitHubGraphNode): number => {
       if (node.type === 'commit' || node.type === 'merge') return (node.sha ? laneBySha.get(node.sha) : undefined) ?? 0;
@@ -172,46 +175,32 @@ export function GitHubGraphView({
       return 0;
     };
     const positions = new Map<string, { x: number; y: number; lane: number }>();
-    const xById = new Map<string, number>();
-    for (const node of graph.nodes) {
-      xById.set(node.id, node.sha && commitXs.has(node.sha) ? commitXs.get(node.sha)! : xForDate(node.date));
-    }
-    const satelliteRows = new Map<string, number>();
-    const rowsAbove = new Map<number, Array<{ end: number }>>();
-    const rowsBelow = new Map<number, Array<{ end: number }>>();
-    const satellites = graph.nodes
-      .filter((node) => node.type === 'release' || node.type === 'tag' || node.type === 'branch' || node.type === 'pr')
-      .sort((a, b) => (xById.get(a.id) ?? 0) - (xById.get(b.id) ?? 0));
-    for (const node of satellites) {
-      const lane = laneForNode(node);
-      const x = xById.get(node.id) ?? LEFT;
-      const isAbove = node.type === 'release' || node.type === 'tag';
-      const rowsByLane = isAbove ? rowsAbove : rowsBelow;
-      const rows = rowsByLane.get(lane) ?? [];
-      rowsByLane.set(lane, rows);
-      const labelWidth = Math.min(180, node.label.length * 6 + 24);
-      let row = rows.findIndex((item) => x - 12 > item.end);
-      if (row < 0) {
-        row = rows.length;
-        rows.push({ end: 0 });
-      }
-      rows[row] = { end: x + labelWidth };
-      satelliteRows.set(node.id, row);
-    }
+    const satelliteSlots = new Map<string, number>();
     for (const node of graph.nodes) {
       const lane = laneForNode(node);
-      const baseY = TOP + lane * LANE_HEIGHT + 22;
-      const x = xById.get(node.id) ?? LEFT;
-      let y = baseY;
+      const baseX = laneX(lane);
+      const y = node.sha && yBySha.has(node.sha) ? yBySha.get(node.sha)! : yForDate(node.date);
+      let x = baseX;
       if (node.type === 'release' || node.type === 'tag') {
-        y = baseY - 30 - (satelliteRows.get(node.id) ?? 0) * 20;
+        const key = `above:${lane}:${Math.round(y / 24)}`;
+        const slot = satelliteSlots.get(key) ?? 0;
+        satelliteSlots.set(key, slot + 1);
+        x = baseX + 92 + slot * 120;
       } else if (node.type === 'branch' || node.type === 'pr') {
-        y = baseY + 24 + (satelliteRows.get(node.id) ?? 0) * 20;
+        const key = `side:${lane}:${Math.round(y / 24)}`;
+        const slot = satelliteSlots.get(key) ?? 0;
+        satelliteSlots.set(key, slot + 1);
+        x = baseX - 92 - slot * 120;
       }
       positions.set(node.id, { x, y, lane });
     }
-    const width = Math.max(820, LEFT + Math.max(0, commitNodes.length - 1) * WIDTH_STEP + 280);
-    const height = TOP + (highestLane + 1) * LANE_HEIGHT + 100;
+    const xValues = [...positions.values()].map((position) => position.x);
+    const minX = Math.min(0, ...xValues);
+    const maxX = Math.max(0, ...xValues);
+    const shift = 92 - minX;
+    for (const position of positions.values()) position.x += shift;
+    const width = Math.max(760, maxX - minX + 184);
+    const height = TOP + Math.max(1, commitNodes.length) * ROW_HEIGHT + 64;
     return { commitNodes, positions, width, height };
   }, [graph, detail]);
 
@@ -284,7 +273,10 @@ export function GitHubGraphView({
 
   const scrollToLatest = () => {
     const scroller = scrollerRef.current;
-    if (scroller) scroller.scrollLeft = scroller.scrollWidth;
+    if (scroller) {
+      scroller.scrollLeft = 0;
+      scroller.scrollTop = scroller.scrollHeight;
+    }
   };
 
   const zoomBy = (factor: number) => setZoom((current) => Math.min(2.4, Math.max(0.55, Math.round(current * factor * 100) / 100)));
@@ -297,7 +289,7 @@ export function GitHubGraphView({
           <h3>项目变化图</h3>
         </div>
         <div className="gh-graph-tools">
-          <span className="gh-graph-range">看最近 {graph.historyMonths} 个月</span>
+          <span className="gh-graph-range">从上往下 · 旧 → 新 · 最近 {graph.historyMonths} 个月</span>
           <button
             type="button"
             className="btn btn-secondary btn-sm"
@@ -405,7 +397,7 @@ export function GitHubGraphView({
             role="img"
             aria-label={`${graph.repoFullName} 的项目变化图`}
           >
-            <g>
+            <g pointerEvents="none">
               {graph.edges.map((edge) => {
                 const fromNode = nodeById.get(edge.from);
                 const toNode = nodeById.get(edge.to);
@@ -434,14 +426,11 @@ export function GitHubGraphView({
               if (!position) return null;
               const selected = selectedNode?.id === node.id;
               const color = BRANCH_COLORS[position.lane % BRANCH_COLORS.length];
-              const showLabel =
-                selected ||
-                node.type === 'release' ||
-                node.type === 'tag' ||
-                node.type === 'branch' ||
-                node.type === 'pr' ||
-                (node.type === 'merge' ? zoom >= 0.95 : zoom >= 1.25);
+              const isQ = node.type === 'release' || node.type === 'tag' || node.type === 'merge' || selected;
+              const qSize = node.type === 'release' || node.type === 'tag' ? 52 : node.type === 'merge' ? 48 : 44;
+              const showLabel = node.type !== 'commit' || selected || zoom >= 0.9;
               const maxLabel = node.type === 'release' || node.type === 'tag' ? 16 : 20;
+              const labelBelow = isQ || node.type === 'branch' || node.type === 'pr';
               return (
                 <g
                   key={node.id}
@@ -462,21 +451,49 @@ export function GitHubGraphView({
                   }}
                 >
                   <title>{`${typeLabel(node.type)} · ${node.label}${node.date ? ` · ${relativeTime(node.date)}` : ''}`}</title>
-                  {node.type === 'commit' && <circle r={4.5} fill={color} stroke="#fff" strokeWidth={1.2} />}
-                  {node.type === 'merge' && <rect x={-5.2} y={-5.2} width={10.4} height={10.4} transform="rotate(45)" fill={color} stroke="#fff" strokeWidth={1.2} />}
-                  {node.type === 'branch' && <rect x={-5} y={-5} width={10} height={10} rx={3} fill={color} stroke="#fff" strokeWidth={1.2} />}
-                  {node.type === 'tag' && <circle r={5.5} fill="var(--surface)" stroke={color} strokeWidth={2} />}
-                  {node.type === 'release' && (
+                  <circle r={isQ ? qSize / 2 + 6 : 17} fill="transparent" pointerEvents="all" />
+                  {isQ ? (
                     <>
-                      <circle r={7.5} fill="var(--surface)" stroke={color} strokeWidth={2.2} />
-                      <circle r={2.8} fill={color} />
+                      {selected ? <circle r={qSize / 2 + 5} fill="none" stroke="var(--gh-pink)" strokeWidth={2.4} /> : null}
+                      <g transform={`translate(${-qSize / 2} ${-qSize / 2})`} pointerEvents="none">
+                        <YayaAvatar
+                          size={qSize}
+                          mood={
+                            node.type === 'release' || node.type === 'tag'
+                              ? 'celebrate'
+                              : node.type === 'merge'
+                                ? 'merge'
+                                : 'normal'
+                          }
+                        />
+                      </g>
+                    </>
+                  ) : null}
+                  {!isQ && node.type === 'commit' && (
+                    <>
+                      <circle r={11} fill="var(--surface)" stroke={color} strokeWidth={2.4} />
+                      <circle r={3.4} fill={color} />
                     </>
                   )}
-                  {node.type === 'pr' && <circle r={5.5} fill={color} fillOpacity={0.18} stroke={color} strokeWidth={1.8} />}
+                  {!isQ && node.type === 'branch' && <rect x={-12} y={-12} width={24} height={24} rx={7} fill="var(--surface)" stroke={color} strokeWidth={2.4} />}
+                  {!isQ && node.type === 'pr' && <circle r={12} fill="var(--surface)" stroke={color} strokeWidth={2.2} />}
+                  {!isQ && node.type === 'branch' && <circle r={3.4} fill={color} />}
+                  {!isQ && node.type === 'pr' && <circle r={3.4} fill={color} />}
+                  {(node.type === 'commit' || node.type === 'merge') && node.source !== 'remote' ? (
+                    <circle
+                      cx={isQ ? qSize / 2 - 3 : 13}
+                      cy={isQ ? -qSize / 2 + 3 : -13}
+                      r={3.4}
+                      fill={node.source === 'both' ? 'var(--gh-mint)' : 'var(--gh-pink)'}
+                      stroke="#fff"
+                      strokeWidth={1.2}
+                    />
+                  ) : null}
                   {showLabel && (
                     <text
-                      x={9}
-                      y={node.type === 'release' || node.type === 'tag' ? -9 : 3}
+                      x={labelBelow ? 0 : 18}
+                      y={labelBelow ? (isQ ? qSize / 2 + 17 : 28) : 4}
+                      textAnchor={labelBelow ? 'middle' : 'start'}
                       className={`gh-node-label gh-node-label-${node.type}`}
                     >
                       {node.label.length > maxLabel ? `${node.label.slice(0, maxLabel - 1)}…` : node.label}

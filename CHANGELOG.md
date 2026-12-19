@@ -2,6 +2,12 @@
 
 All notable changes to GitTree are documented in this file. The format follows [Keep a Changelog](https://keepachangelog.com/) and versions use [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Changed
+
+- **Vertical version graph and Q-style guide nodes.** The project graph now runs vertically from older to newer versions, with the default branch centered and development lines alternating left/right. Release, Tag, Merge and the selected node use the new pink-haired cat-ear guide “芽芽” at 44–52 px; ordinary commits use larger geometric symbols (22–24 px) with source badges. Node hit areas and edge hit-testing were made more robust so clicking avatars/symbols opens details reliably.
+
 ## [1.8.0] — 2026-12-19
 
 ### Changed

@@ -29,7 +29,7 @@ import { relativeTime } from '../lib/format';
 import { AlertBox, ConfirmDialog, Modal } from './Modal';
 import { GitHubGraphView } from './GitHubGraphView';
 import { GitHubSyncModal } from './GitHubSyncModal';
-import { BrandMascot } from './BrandMascot';
+import { YayaAvatar } from './YayaAvatar';
 
 function repoStats(repo: GitHubRepoSummary) {
   return (
@@ -383,7 +383,7 @@ export function GitHubView() {
     return (
       <div className="github-page github-connect-page">
         <div className="gh-connect-card">
-          <div className="gh-connect-mascot"><BrandMascot size={92} /></div>
+          <div className="gh-connect-mascot"><YayaAvatar size={92} mood="normal" /></div>
           <span className="eyebrow">云端项目</span>
           <h2>连接 GitHub，看看项目的成长</h2>
           <p>
@@ -505,7 +505,7 @@ export function GitHubView() {
             </div>
           ) : !detail ? (
             <div className="gh-main-empty">
-              <div className="gh-empty-mark"><BrandMascot size={60} /></div>
+              <div className="gh-empty-mark"><YayaAvatar size={64} mood="curious" /></div>
               <strong>选择一个云端项目</strong>
               <span>项目的版本和变化会保存在本机；断网时也能继续看。</span>
             </div>
