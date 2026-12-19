@@ -2,7 +2,7 @@
 
 All notable changes to GitTree are documented in this file. The format follows [Keep a Changelog](https://keepachangelog.com/) and versions use [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [1.9.0] — 2026-12-19
 
 ### Changed
 
@@ -11,6 +11,7 @@ All notable changes to GitTree are documented in this file. The format follows [
 - **Narrow icon navigation rail.** Replaced the wide repository sidebar with a 78 px icon rail and custom two-tone SVG glyphs (start, cloud, project, parallel, records, settings). Local project switching moved to a compact topbar selector with right-click repository actions; on narrow screens the selector collapses while the rail remains usable.
 - **Graph performance and key animations.** Added viewport culling for nodes and edges (visible range follows scroll, zoom and container resize), so a long vertical graph only mounts what is on screen. Added restrained edge-draw animation for parent links, selection pop and release/merge particles around Yaya; all animations continue to respect reduced-motion preferences.
 - **Layout extraction and benchmark.** Moved vertical graph layout into a DOM-free `src/lib/graph-layout.ts` module used by both the renderer and tests. Added a 2,000-commit benchmark test; the measured layout pass is under 10ms on the development machine (budget 2,000ms). Start page now includes a small Yaya guide bubble.
+- **Interactive guide feedback.** Start page action cards and recent-project cards update Yaya’s expression and speech bubble on hover/focus; the guide returns to its default greeting on leave. Graph and navigation transitions respect reduced-motion settings.
 
 ## [1.8.0] — 2026-12-19
 

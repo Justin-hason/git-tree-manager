@@ -7644,6 +7644,7 @@ kbd {
   font-size: 10.5px;
   white-space: nowrap;
   box-shadow: var(--shadow-sm);
+  animation: gh-card-in 0.2s ease-out both;
 }
 
 .start-bubble::after {

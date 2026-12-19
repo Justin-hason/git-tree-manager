@@ -8,7 +8,7 @@
 
 一款 Local-first 的 Windows 桌面 Git 工具：用一张可交互的版本演进图理解 GitHub 项目，同时管理本地仓库与 Worktree。
 
-当前版本：**v1.8.0** · 面向非专业用户的“看得懂”版本管理。
+当前版本：**v1.9.0** · 面向非专业用户的“看得懂”版本管理。
 
 [![Release](https://img.shields.io/github/v/release/Justin-hason/git-tree-manager?style=for-the-badge&color=e45b88&labelColor=2a2026)](https://github.com/Justin-hason/git-tree-manager/releases/latest)
 ![Platform](https://img.shields.io/badge/Windows-x64-2fae8f?style=for-the-badge&logo=windows&logoColor=white)
@@ -91,6 +91,12 @@ flowchart LR
                      ↘ 本地 JSON 缓存 / Git CLI / 本地仓库
 ```
 
+## v1.9.0 新变化
+
+| 竖向版本图 | 芽芽向导 | 窄图标导航 | 轻动效 & 性能 |
+| --- | --- | --- | --- |
+| 旧版本在上、新版本在下；Release / Tag / Merge 与当前选中节点变成 44–52px 的Q版芽芽，普通改动使用清晰的大号符号。 | 粉发猫耳 + 薄荷蝴蝶结的原创主角“芽芽”加入开始页、欢迎页和空状态；鼠标移到开始页卡片上，芽芽会换表情并说话。 | 78px 图标栏 + 顶部本机项目切换；六个原创双色 SVG 图标，让工作区更宽、更安静。 | 视口裁剪只挂载屏幕附近的节点；2,000 个提交的布局基准约 8.5ms；连线生长、粒子反馈和抽屉动效支持“减少动态效果”。 |
+
 ## 核心体验
 
 ### 0. 开始页：先看懂，再动手
@@ -100,6 +106,7 @@ flowchart LR
 - 三张小卡片说明整个流程：**打开项目 → 看懂变化 → 安全行动**。
 - 三个大按钮对应最开始会做的三件事：**打开本机项目**、**查看云端项目**、**继续上次的工作**。
 - 窄图标导航栏使用原创双色 SVG 图标；本机项目在顶部切换，侧边栏只保留“开始 / 云端项目 / 我的项目 / 并行工作 / 操作记录 / 设置”这些大入口。
+- 把鼠标移到操作卡片或项目卡片上，芽芽会换表情、气泡会换成对应提示。
 
 ### 1. 版本演进图：从里程碑到提交
 
@@ -238,8 +245,8 @@ GitTree 希望像一款“可以每天打开的桌面应用”，而不是企业
 当前版本示例：
 
 ```text
-GitTree-1.8.0-win32-x64-portable.exe
-GitTree-1.8.0-win32-x64.zip
+GitTree-1.9.0-win32-x64-portable.exe
+GitTree-1.9.0-win32-x64.zip
 ```
 
 ### 2. 环境要求
@@ -281,7 +288,7 @@ GitTree-win32-x64/
 在 PowerShell 中进入下载目录：
 
 ```powershell
-$file = "GitTree-1.8.0-win32-x64-portable.exe"
+$file = "GitTree-1.9.0-win32-x64-portable.exe"
 $actual = (Get-FileHash -Path $file -Algorithm SHA256).Hash.ToLowerInvariant()
 $expected = ((Get-Content "$file.sha256" -Raw).Trim() -split '\s+')[0].ToLowerInvariant()
 "下载文件: $actual"
@@ -352,6 +359,7 @@ electron/
 src/
   App.tsx                 # 页面外壳与导航
   components/
+    StartView.tsx         # 开始页与芽芽互动引导
     GitHubView.tsx        # GitHub 项目工作区
     GitHubGraphView.tsx   # 版本演进图与节点详情
     GitHubSyncModal.tsx   # 同步预览与确认
@@ -359,6 +367,8 @@ src/
     NavGlyph.tsx          # 原创双色导航图标
     WorktreesView.tsx     # 本地 Worktree 管理
   styles.css              # 粉色 + 薄荷绿视觉体系
+  lib/
+    graph-layout.ts       # 无 DOM 依赖的竖向图布局与性能基准
 tests/
   backend.test.ts         # 本地 Git / 任务 / 迁移测试
   github.test.ts          # GitHub API / 缓存 / 图 / 融合测试

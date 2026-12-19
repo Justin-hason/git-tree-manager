@@ -1,6 +1,9 @@
+import { useState } from 'react';
 import { ArrowRight, Clock3, FolderOpen, GitBranch, Layers, Lock, ShieldCheck, Sparkles } from 'lucide-react';
 import type { RepositoryInfo } from '../shared/types';
-import { YayaAvatar } from './YayaAvatar';
+import { YayaAvatar, type YayaMood } from './YayaAvatar';
+
+const DEFAULT_GUIDE = { mood: 'celebrate' as YayaMood, text: '今天想先看哪个项目？' };
 
 export function StartView({
   repos,
@@ -18,6 +21,13 @@ export function StartView({
   onOpenGithub: () => void;
 }) {
   const activeRepo = repos.find((repo) => repo.id === activeRepoId) ?? repos[0] ?? null;
+  const [guide, setGuide] = useState(DEFAULT_GUIDE);
+  const guideOn = (mood: YayaMood, text: string) => ({
+    onMouseEnter: () => setGuide({ mood, text }),
+    onFocus: () => setGuide({ mood, text }),
+    onMouseLeave: () => setGuide(DEFAULT_GUIDE),
+    onBlur: () => setGuide(DEFAULT_GUIDE),
+  });
   return (
     <div className="start-page" data-testid="start-view">
       <section className="start-hero">
@@ -32,9 +42,9 @@ export function StartView({
           </div>
         </div>
         <div className="start-hero-art">
-          <YayaAvatar size={190} mood="celebrate" />
+          <YayaAvatar size={190} mood={guide.mood} />
           <span className="start-hero-name">芽芽 · 你的版本向导</span>
-          <span className="start-bubble">今天想先看哪个项目？</span>
+          <span className="start-bubble" aria-live="polite" key={guide.text}>{guide.text}</span>
           <span className="start-hero-spark start-spark-one">✦</span>
           <span className="start-hero-spark start-spark-two">✧</span>
         </div>
@@ -64,13 +74,13 @@ export function StartView({
       </section>
 
       <section className="start-actions">
-        <button type="button" className="start-action-card is-pink" onClick={onAddRepository} disabled={!gitReady} data-testid="start-add-repo">
+        <button type="button" className="start-action-card is-pink" onClick={onAddRepository} disabled={!gitReady} data-testid="start-add-repo" {...guideOn('curious', '选一个项目文件夹，我来帮你打开。')}>
           <span className="start-action-icon"><FolderOpen size={24} /></span>
           <strong>打开本机项目</strong>
           <span>选择一个项目文件夹；如果电脑里已经有项目，就从这里开始。</span>
           <span className="start-action-cta">{gitReady ? '选择文件夹' : '正在检查本机环境…'} <ArrowRight size={15} /></span>
         </button>
-        <button type="button" className="start-action-card is-mint" onClick={onOpenGithub} data-testid="start-open-github">
+        <button type="button" className="start-action-card is-mint" onClick={onOpenGithub} data-testid="start-open-github" {...guideOn('celebrate', '去云端看看这个项目的成长故事吧！')}>
           <span className="start-action-icon"><GitBranch size={24} /></span>
           <strong>查看云端项目</strong>
           <span>连接 GitHub，看一个项目从第一个版本走到现在。</span>
@@ -82,6 +92,7 @@ export function StartView({
           onClick={() => activeRepo && onOpenRepository(activeRepo.id)}
           disabled={!activeRepo}
           data-testid="start-continue"
+          {...guideOn('normal', activeRepo ? `继续看看「${activeRepo.name}」吧！` : '先打开一个项目，我们就能继续啦。')}
         >
           <span className="start-action-icon"><Clock3 size={24} /></span>
           <strong>继续上次的工作</strong>
@@ -107,7 +118,7 @@ export function StartView({
         ) : (
           <div className="start-repo-grid">
             {repos.slice(0, 6).map((repo) => (
-              <button type="button" className="start-repo-card" key={repo.id} onClick={() => onOpenRepository(repo.id)} data-testid={`start-repo-${repo.name}`}>
+              <button type="button" className="start-repo-card" key={repo.id} onClick={() => onOpenRepository(repo.id)} data-testid={`start-repo-${repo.name}`} {...guideOn('normal', `去「${repo.name}」看看？`)}>
                 <span className="start-repo-icon"><FolderOpen size={19} /></span>
                 <span className="start-repo-text">
                   <strong>{repo.name}</strong>
