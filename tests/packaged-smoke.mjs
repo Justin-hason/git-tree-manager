@@ -25,6 +25,7 @@ const page = await app.firstWindow({ timeout: 45_000 });
 const errors = [];
 page.on('pageerror', (error) => errors.push(error.message));
 try {
+  await page.getByTestId('nav-worktrees').click();
   await page.waitForSelector('[data-testid="worktree-row-feature-login"]', { timeout: 25_000 });
   const title = await page.title();
   assert.match(title, /GitTree/);
