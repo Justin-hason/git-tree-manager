@@ -7907,3 +7907,142 @@ kbd {
     grid-template-columns: 1fr;
   }
 }
+
+/* ==========================================================================
+   Narrow icon navigation rail
+   ========================================================================== */
+
+.app-frame {
+  grid-template-columns: 78px minmax(0, 1fr);
+}
+
+.sidebar {
+  align-items: center;
+  padding: 0;
+}
+
+.brand {
+  width: 100%;
+  justify-content: center;
+  padding: 13px 0 11px;
+}
+
+.brand-text,
+.brand-pill,
+.sidebar-section-head,
+.sidebar-search,
+.repo-list,
+.sidebar-foot {
+  display: none !important;
+}
+
+.sidebar-nav {
+  width: 100%;
+  margin-top: 4px;
+  padding: 9px 7px 10px;
+  align-items: center;
+  gap: 5px;
+}
+
+.sidebar-nav-label {
+  display: none;
+}
+
+.nav-item {
+  position: relative;
+  flex-direction: column;
+  justify-content: center;
+  gap: 3px;
+  height: 59px;
+  padding: 6px 2px;
+  border-radius: 15px;
+  font-size: 10px;
+  text-align: center;
+}
+
+.nav-item .nav-glyph {
+  flex: 0 0 auto;
+  transition: transform 0.18s ease;
+}
+
+.nav-item:hover .nav-glyph,
+.nav-item.is-active .nav-glyph {
+  transform: translateY(-1px) scale(1.08);
+}
+
+.nav-label {
+  flex: 0 0 auto;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 9.5px;
+  line-height: 1.1;
+}
+
+.nav-item .nav-kbd {
+  display: none !important;
+}
+
+.nav-item .nav-count {
+  position: absolute;
+  top: 4px;
+  right: 5px;
+  display: inline-flex;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  font-size: 8.5px;
+}
+
+.nav-item:hover .nav-count {
+  display: inline-flex;
+}
+
+.topbar-project-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 32px;
+  max-width: 230px;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--surface);
+  color: var(--accent-ink);
+  box-shadow: var(--shadow-xs);
+}
+
+.topbar-project-switch select {
+  min-width: 0;
+  max-width: 175px;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+@media (max-width: 1320px) {
+  .app-frame {
+    grid-template-columns: 74px minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 1100px) {
+  .app-frame {
+    grid-template-columns: 70px minmax(0, 1fr);
+  }
+
+  .nav-item {
+    height: 55px;
+  }
+}
+
+@media (max-width: 980px) {
+  .topbar-project-switch {
+    display: none;
+  }
+}

@@ -5,17 +5,13 @@ import {
   FolderOpen,
   FolderPlus,
   GitBranch,
-  House,
-  Layers,
   ListTodo,
   Loader2,
   Lock,
   Moon,
   Plus,
   RefreshCw,
-  ScrollText,
   Search,
-  Settings,
   ShieldCheck,
   Sun,
   Trash2,
@@ -49,6 +45,7 @@ import { TaskMaintenanceModal } from './components/TaskMaintenanceModal';
 import { ToastViewport } from './components/Toast';
 import { WorktreesView } from './components/WorktreesView';
 import { StartView } from './components/StartView';
+import { NavGlyph, type NavGlyphName } from './components/NavGlyph';
 
 type Page = 'start' | 'github' | 'worktrees' | 'branches' | 'logs' | 'settings';
 
@@ -103,13 +100,13 @@ interface SidebarProps {
   onNavigate: (page: Page) => void;
 }
 
-const NAV_ITEMS: { page: Page; label: string; icon: typeof Layers; shortcut: string }[] = [
-  { page: 'start', label: '开始', icon: House, shortcut: 'Ctrl 1' },
-  { page: 'github', label: '云端项目', icon: GitBranch, shortcut: 'Ctrl 2' },
-  { page: 'worktrees', label: '我的项目', icon: Layers, shortcut: 'Ctrl 3' },
-  { page: 'branches', label: '并行工作', icon: GitBranch, shortcut: 'Ctrl 4' },
-  { page: 'logs', label: '操作记录', icon: ScrollText, shortcut: 'Ctrl 5' },
-  { page: 'settings', label: '设置', icon: Settings, shortcut: 'Ctrl 6' },
+const NAV_ITEMS: { page: Page; label: string; icon: NavGlyphName; shortcut: string }[] = [
+  { page: 'start', label: '开始', icon: 'start', shortcut: 'Ctrl 1' },
+  { page: 'github', label: '云端项目', icon: 'cloud', shortcut: 'Ctrl 2' },
+  { page: 'worktrees', label: '我的项目', icon: 'project', shortcut: 'Ctrl 3' },
+  { page: 'branches', label: '并行工作', icon: 'parallel', shortcut: 'Ctrl 4' },
+  { page: 'logs', label: '操作记录', icon: 'records', shortcut: 'Ctrl 5' },
+  { page: 'settings', label: '设置', icon: 'settings', shortcut: 'Ctrl 6' },
 ];
 
 function Sidebar({
@@ -239,7 +236,6 @@ function Sidebar({
       <nav className="sidebar-nav" aria-label="主导航">
         <div className="sidebar-label sidebar-nav-label">工作台</div>
         {NAV_ITEMS.map((item) => {
-          const Icon = item.icon;
           const active = page === item.page;
           return (
             <button
@@ -251,7 +247,7 @@ function Sidebar({
               title={`${item.label}（${item.shortcut}）`}
               data-testid={`nav-${item.page}`}
             >
-              <Icon size={17} />
+              <NavGlyph name={item.icon} size={23} />
               <span className="nav-label">{item.label}</span>
               {item.page === 'logs' && logCount > 0 ? <span className="nav-count">{logCount > 99 ? '99+' : logCount}</span> : null}
               <kbd className="nav-kbd">{item.shortcut}</kbd>
@@ -1135,6 +1131,31 @@ export default function App() {
             </div>
 
             <div className="topbar-actions">
+              {(page === 'worktrees' || page === 'branches' || page === 'logs') && repos.length > 0 ? (
+                <label
+                  className="topbar-project-switch"
+                  title="切换本机项目"
+                  onContextMenu={(event) => {
+                    if (!activeRepo) return;
+                    event.preventDefault();
+                    setContextMenu({ x: event.clientX, y: event.clientY, repo: activeRepo });
+                  }}
+                >
+                  <FolderOpen size={14} />
+                  <select
+                    value={activeRepoId ?? ''}
+                    onChange={(event) => {
+                      if (event.target.value) selectRepo(event.target.value);
+                    }}
+                    aria-label="切换本机项目"
+                    data-testid="topbar-project-switch"
+                  >
+                    {repos.map((repo) => (
+                      <option key={repo.id} value={repo.id}>{repo.name}</option>
+                    ))}
+                  </select>
+                </label>
+              ) : null}
               {page === 'worktrees' ? (
                 <>
                   <button

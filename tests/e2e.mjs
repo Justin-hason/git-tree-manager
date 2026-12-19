@@ -373,7 +373,9 @@ async function runMainFlow() {
     await page.locator('[data-testid="worktree-detail"] button[aria-label="关闭详情"]').click();
 
     console.log('  → switch repository and check empty-linked state');
-    await page.getByTestId('repo-item-1').click({ button: 'right' });
+    await page.getByTestId('topbar-project-switch').selectOption({ label: 'Notes API' });
+    await page.waitForTimeout(150);
+    await page.locator('.topbar-project-switch').click({ button: 'right' });
     await page.waitForSelector('.ctx-menu');
     const repoMenuLabels = await page.locator('.ctx-menu .ctx-item').allTextContents();
     for (const expected of ['刷新仓库', '打开仓库目录', '复制路径', '移除仓库']) {
@@ -381,12 +383,11 @@ async function runMainFlow() {
     }
     await page.keyboard.press('Escape');
     await page.waitForFunction(() => !document.querySelector('.ctx-menu'));
-    await page.getByTestId('repo-item-1').click();
     await page.waitForSelector('[data-testid="worktree-row-Notes API"]');
     await page.waitForSelector('[data-testid="empty-create"]');
     await page.waitForTimeout(200);
     await screenshot(page, 'worktrees-empty-linked');
-    await page.getByTestId('repo-item-0').click();
+    await page.getByTestId('topbar-project-switch').selectOption({ label: 'Atlas Web' });
     await page.waitForSelector('[data-testid="worktree-row-feature-login"]');
     // Search + filters check.
     await page.getByTestId('worktree-search').fill('feature-login');
