@@ -10,6 +10,7 @@ All notable changes to GitTree are documented in this file. The format follows [
 - **Full-screen elastic layout.** Page roots now absorb the available workspace width (`content-area > *` flex fill) so the Start page and GitHub workspace no longer shrink to their content when the window is maximized; the vertical graph is centered inside its full-width scroller.
 - **Narrow icon navigation rail.** Replaced the wide repository sidebar with a 78 px icon rail and custom two-tone SVG glyphs (start, cloud, project, parallel, records, settings). Local project switching moved to a compact topbar selector with right-click repository actions; on narrow screens the selector collapses while the rail remains usable.
 - **Graph performance and key animations.** Added viewport culling for nodes and edges (visible range follows scroll, zoom and container resize), so a long vertical graph only mounts what is on screen. Added restrained edge-draw animation for parent links, selection pop and release/merge particles around Yaya; all animations continue to respect reduced-motion preferences.
+- **Layout extraction and benchmark.** Moved vertical graph layout into a DOM-free `src/lib/graph-layout.ts` module used by both the renderer and tests. Added a 2,000-commit benchmark test; the measured layout pass is under 10ms on the development machine (budget 2,000ms). Start page now includes a small Yaya guide bubble.
 
 ## [1.8.0] — 2026-12-19
 

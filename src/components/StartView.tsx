@@ -34,6 +34,7 @@ export function StartView({
         <div className="start-hero-art">
           <YayaAvatar size={190} mood="celebrate" />
           <span className="start-hero-name">芽芽 · 你的版本向导</span>
+          <span className="start-bubble">今天想先看哪个项目？</span>
           <span className="start-hero-spark start-spark-one">✦</span>
           <span className="start-hero-spark start-spark-two">✧</span>
         </div>

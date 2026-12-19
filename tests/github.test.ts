@@ -7,6 +7,7 @@ import { AppError } from '../electron/backend/errors';
 import { GitHubClient, type GitHubFetch } from '../electron/backend/github-client';
 import { GitHubService } from '../electron/backend/github-service';
 import { buildGitHubGraph } from '../electron/backend/github-graph';
+import { computeGraphLayout } from '../src/lib/graph-layout';
 import { parseGitHubRemoteUrl } from '../electron/backend/github-local';
 import { parseIpcArgs } from '../electron/backend/ipc-schemas';
 import {
@@ -572,6 +573,54 @@ test('remote non-default branch history is fetched for accurate local/remote cla
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('vertical graph layout handles a 2000-commit history within the performance budget', () => {
+  const count = 2000;
+  const commits = Array.from({ length: count }, (_, index) => ({
+    sha: `sha-${String(index).padStart(4, '0')}`,
+    message: `Commit ${index}`,
+    authorLogin: 'octo',
+    authorName: 'Octo',
+    authoredAt: '2026-12-18T00:00:00Z',
+    committedAt: '2026-12-18T00:00:00Z',
+    htmlUrl: '',
+    parents: index === 0 ? [] : [`sha-${String(index - 1).padStart(4, '0')}`],
+  }));
+  const detail = {
+    info: {
+      id: 1,
+      fullName: 'octo/large',
+      owner: 'octo',
+      name: 'large',
+      description: 'Large fixture',
+      defaultBranch: 'main',
+      stars: 0,
+      forks: 0,
+      pushedAt: '2026-12-18T00:00:00Z',
+      updatedAt: '2026-12-18T00:00:00Z',
+      language: 'TypeScript',
+      htmlUrl: '',
+      private: false,
+    },
+    addedAt: '2026-12-18T00:00:00Z',
+    lastSyncAt: '2026-12-18T00:00:00Z',
+    fromCache: true,
+    releases: [],
+    tags: [],
+    branches: [{ name: 'main', commitSha: 'sha-1999', protected: true }],
+    commits,
+    pullRequests: [],
+  };
+  const graph = buildGitHubGraph(detail as never, 60, '2026-12-18T00:00:00Z');
+  const started = performance.now();
+  const layout = computeGraphLayout(graph, detail as never);
+  const elapsed = performance.now() - started;
+  assert.equal(layout.commitNodes.length, count);
+  assert.equal(layout.positions.size, graph.nodes.length);
+  assert.ok(layout.positions.size >= count + 1);
+  assert.ok(elapsed < 2000, `2000-commit layout took ${elapsed.toFixed(1)}ms`);
+  console.log(`2000-commit vertical graph layout: ${elapsed.toFixed(1)}ms`);
 });
 
 test('GitHub IPC schemas accept owner/repo and reject malformed repository names or tokens', () => {

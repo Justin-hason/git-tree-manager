@@ -7632,6 +7632,33 @@ kbd {
   font-weight: 650;
 }
 
+.start-bubble {
+  position: absolute;
+  top: 24px;
+  right: 196px;
+  padding: 7px 11px;
+  border: 1px solid var(--border);
+  border-radius: 13px 13px 4px 13px;
+  background: var(--surface);
+  color: var(--text-2);
+  font-size: 10.5px;
+  white-space: nowrap;
+  box-shadow: var(--shadow-sm);
+}
+
+.start-bubble::after {
+  content: "";
+  position: absolute;
+  right: -7px;
+  bottom: 5px;
+  width: 10px;
+  height: 10px;
+  border-top: 1px solid var(--border);
+  border-right: 1px solid var(--border);
+  background: var(--surface);
+  transform: rotate(45deg);
+}
+
 .start-spark-one {
   top: 10px;
   left: 6px;

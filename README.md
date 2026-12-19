@@ -14,7 +14,7 @@
 ![Platform](https://img.shields.io/badge/Windows-x64-2fae8f?style=for-the-badge&logo=windows&logoColor=white)
 ![Electron](https://img.shields.io/badge/Electron-Desktop-e45b88?style=for-the-badge&logo=electron&logoColor=white)
 ![React](https://img.shields.io/badge/React-19-2fae8f?style=for-the-badge&logo=react&logoColor=white)
-![Tests](https://img.shields.io/badge/tests-75%20passing-e45b88?style=for-the-badge)
+![Tests](https://img.shields.io/badge/tests-76%20passing-e45b88?style=for-the-badge)
 ![License](https://img.shields.io/badge/license-MIT-2fae8f?style=for-the-badge)
 
 </div>
@@ -323,7 +323,7 @@ npm run start      # 运行已构建应用
 | 命令 | 说明 |
 | --- | --- |
 | `npm run typecheck` | TypeScript 严格检查 |
-| `npm test` | 75 项后端 / GitHub / 同步 / 安全测试 |
+| `npm test` | 76 项后端 / GitHub / 同步 / 安全测试 |
 | `npm run build` | 构建渲染层与 Electron 主进程 |
 | `npm run test:e2e` | Playwright 驱动真实 Electron 的端到端测试与截图 |
 | `npm run package` | 生成目录便携版到 `release/` |
