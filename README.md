@@ -8,6 +8,8 @@
 
 一款 Local-first 的 Windows 桌面 Git 工具：用一张可交互的版本演进图理解 GitHub 项目，同时管理本地仓库与 Worktree。
 
+当前版本：**v1.8.0** · 面向非专业用户的“看得懂”版本管理。
+
 [![Release](https://img.shields.io/github/v/release/Justin-hason/git-tree-manager?style=for-the-badge&color=e45b88&labelColor=2a2026)](https://github.com/Justin-hason/git-tree-manager/releases/latest)
 ![Platform](https://img.shields.io/badge/Windows-x64-2fae8f?style=for-the-badge&logo=windows&logoColor=white)
 ![Electron](https://img.shields.io/badge/Electron-Desktop-e45b88?style=for-the-badge&logo=electron&logoColor=white)
@@ -235,8 +237,8 @@ GitTree 希望像一款“可以每天打开的桌面应用”，而不是企业
 当前版本示例：
 
 ```text
-GitTree-1.7.1-win32-x64-portable.exe
-GitTree-1.7.1-win32-x64.zip
+GitTree-1.8.0-win32-x64-portable.exe
+GitTree-1.8.0-win32-x64.zip
 ```
 
 ### 2. 环境要求
@@ -278,7 +280,7 @@ GitTree-win32-x64/
 在 PowerShell 中进入下载目录：
 
 ```powershell
-$file = "GitTree-1.7.1-win32-x64-portable.exe"
+$file = "GitTree-1.8.0-win32-x64-portable.exe"
 $actual = (Get-FileHash -Path $file -Algorithm SHA256).Hash.ToLowerInvariant()
 $expected = ((Get-Content "$file.sha256" -Raw).Trim() -split '\s+')[0].ToLowerInvariant()
 "下载文件: $actual"
