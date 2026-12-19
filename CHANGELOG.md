@@ -7,6 +7,7 @@ All notable changes to GitTree are documented in this file. The format follows [
 ### Changed
 
 - **Vertical version graph and Q-style guide nodes.** The project graph now runs vertically from older to newer versions, with the default branch centered and development lines alternating left/right. Release, Tag, Merge and the selected node use the new pink-haired cat-ear guide “芽芽” at 44–52 px; ordinary commits use larger geometric symbols (22–24 px) with source badges. Node hit areas and edge hit-testing were made more robust so clicking avatars/symbols opens details reliably.
+- **Full-screen elastic layout.** Page roots now absorb the available workspace width (`content-area > *` flex fill) so the Start page and GitHub workspace no longer shrink to their content when the window is maximized; the vertical graph is centered inside its full-width scroller.
 
 ## [1.8.0] — 2026-12-19
 

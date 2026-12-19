@@ -748,6 +748,14 @@ kbd {
   min-width: 0;
 }
 
+/* Every page is a flex child of the workspace; make it absorb the available width
+   instead of shrinking to its content when the window is maximized. */
+.content-area > * {
+  flex: 1 1 0%;
+  min-width: 0;
+  width: 100%;
+}
+
 .page-scroll {
   flex: 1;
   min-width: 0;
@@ -4348,6 +4356,7 @@ kbd {
 .gh-graph-svg {
   display: block;
   min-width: 0;
+  margin-inline: auto;
   shape-rendering: geometricPrecision;
 }
 
