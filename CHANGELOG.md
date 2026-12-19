@@ -2,6 +2,12 @@
 
 All notable changes to GitTree are documented in this file. The format follows [Keep a Changelog](https://keepachangelog.com/) and versions use [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Changed
+
+- **New Yaya illustration.** Replaced the drawn mascot with the user-supplied pink-haired cat-ear illustration. It is used as a circular avatar in the Start page, GitHub connection/empty states, welcome visual, and graph key nodes; README banner/hero references were updated and the old mascot component was removed.
+
 ## [1.9.0] — 2026-12-19
 
 ### Changed

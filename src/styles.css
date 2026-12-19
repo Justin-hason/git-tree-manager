@@ -3623,7 +3623,12 @@ kbd {
 
 .yaya-avatar {
   display: block;
-  overflow: visible;
+  flex: 0 0 auto;
+  object-fit: cover;
+  object-position: 50% 26%;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 8px 22px rgba(199, 63, 109, 0.18);
 }
 
 .gh-connect-mascot {
