@@ -4360,6 +4360,50 @@ kbd {
   shape-rendering: geometricPrecision;
 }
 
+.gh-edge {
+  animation: gh-edge-fade 0.35s ease-out both;
+}
+
+.gh-edge-parent {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  animation: gh-edge-draw 0.55s ease-out both;
+}
+
+.gh-node.is-selected .yaya-avatar {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: gh-yaya-pop 0.3s ease-out both;
+}
+
+.gh-node-particles {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: gh-particles 0.75s ease-out both;
+}
+
+@keyframes gh-edge-fade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes gh-edge-draw {
+  from { stroke-dashoffset: 1; }
+  to { stroke-dashoffset: 0; }
+}
+
+@keyframes gh-yaya-pop {
+  0% { transform: scale(0.86) rotate(-3deg); }
+  65% { transform: scale(1.08) rotate(1deg); }
+  100% { transform: scale(1) rotate(0); }
+}
+
+@keyframes gh-particles {
+  0% { opacity: 0.95; transform: scale(0.45); }
+  55% { opacity: 0.9; transform: scale(1.18); }
+  100% { opacity: 0; transform: scale(1.45); }
+}
+
 .gh-node {
   cursor: pointer;
   outline: none;

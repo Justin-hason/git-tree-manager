@@ -92,6 +92,7 @@ export function GitHubGraphView({
   const [commitDetail, setCommitDetail] = useState<GitHubCommitDetail | null>(null);
   const [commitDetailLoading, setCommitDetailLoading] = useState(false);
   const [commitDetailError, setCommitDetailError] = useState<string | null>(null);
+  const [viewport, setViewport] = useState({ left: 0, top: 0, right: 1400, bottom: 1200 });
   const scrollerRef = useRef<HTMLDivElement>(null);
   const dragRef = useRef<{ x: number; y: number; left: number; top: number } | null>(null);
 
@@ -234,6 +235,36 @@ export function GitHubGraphView({
     };
   }, [selectedCommitSha, detail.info.fullName]);
 
+  useEffect(() => {
+    const scroller = scrollerRef.current;
+    if (!scroller || !layout) return;
+    let raf = 0;
+    const update = () => {
+      raf = 0;
+      const z = zoom;
+      setViewport({
+        left: scroller.scrollLeft / z - 140,
+        top: scroller.scrollTop / z - 140,
+        right: (scroller.scrollLeft + scroller.clientWidth) / z + 140,
+        bottom: (scroller.scrollTop + scroller.clientHeight) / z + 140,
+      });
+    };
+    const schedule = () => {
+      if (!raf) raf = requestAnimationFrame(update);
+    };
+    update();
+    scroller.addEventListener('scroll', schedule, { passive: true });
+    const observer = new ResizeObserver(schedule);
+    observer.observe(scroller);
+    window.addEventListener('resize', schedule);
+    return () => {
+      scroller.removeEventListener('scroll', schedule);
+      observer.disconnect();
+      window.removeEventListener('resize', schedule);
+      if (raf) cancelAnimationFrame(raf);
+    };
+  }, [layout, zoom, graph]);
+
   if (loading && !graph) {
     return <div className="gh-graph-empty">正在画出项目的变化…</div>;
   }
@@ -264,6 +295,17 @@ export function GitHubGraphView({
     if (sourceFilter === 'all') return true;
     if (node.type !== 'commit' && node.type !== 'merge') return true;
     return node.source === sourceFilter;
+  };
+  const pointInViewport = (point: { x: number; y: number }): boolean =>
+    point.x >= viewport.left && point.x <= viewport.right && point.y >= viewport.top && point.y <= viewport.bottom;
+  const edgeInViewport = (from: { x: number; y: number }, to: { x: number; y: number }): boolean => {
+    const pad = 160;
+    return (
+      Math.max(from.x, to.x) >= viewport.left - pad &&
+      Math.min(from.x, to.x) <= viewport.right + pad &&
+      Math.max(from.y, to.y) >= viewport.top - pad &&
+      Math.min(from.y, to.y) <= viewport.bottom + pad
+    );
   };
   const localRepositoryNames = (ids: string[] | undefined): string[] =>
     (ids ?? [])
@@ -405,11 +447,14 @@ export function GitHubGraphView({
                 const from = layout.positions.get(edge.from);
                 const to = layout.positions.get(edge.to);
                 if (!from || !to) return null;
+                if (!edgeInViewport(from, to)) return null;
                 const lane = layout.positions.get(edge.to)?.lane ?? 0;
                 const color = BRANCH_COLORS[lane % BRANCH_COLORS.length];
                 return (
                   <path
                     key={edge.id}
+                    className={edge.type === 'parent' ? 'gh-edge gh-edge-parent' : 'gh-edge gh-edge-side'}
+                    pathLength={edge.type === 'parent' ? 1 : undefined}
                     d={edgePath(from, to)}
                     fill="none"
                     stroke={color}
@@ -424,6 +469,7 @@ export function GitHubGraphView({
               if (!nodeVisible(node)) return null;
               const position = layout.positions.get(node.id);
               if (!position) return null;
+              if (!pointInViewport(position)) return null;
               const selected = selectedNode?.id === node.id;
               const color = BRANCH_COLORS[position.lane % BRANCH_COLORS.length];
               const isQ = node.type === 'release' || node.type === 'tag' || node.type === 'merge' || selected;
@@ -488,6 +534,23 @@ export function GitHubGraphView({
                       stroke="#fff"
                       strokeWidth={1.2}
                     />
+                  ) : null}
+                  {selected && isQ && (node.type === 'release' || node.type === 'tag' || node.type === 'merge') ? (
+                    <g className="gh-node-particles" pointerEvents="none">
+                      {Array.from({ length: 6 }, (_, index) => {
+                        const angle = (Math.PI * 2 * index) / 6;
+                        const distance = qSize / 2 + 10;
+                        return (
+                          <circle
+                            key={index}
+                            cx={Math.cos(angle) * distance}
+                            cy={Math.sin(angle) * distance}
+                            r={index % 2 === 0 ? 2.6 : 1.8}
+                            fill={index % 2 === 0 ? 'var(--gh-mint)' : 'var(--gh-pink)'}
+                          />
+                        );
+                      })}
+                    </g>
                   ) : null}
                   {showLabel && (
                     <text
