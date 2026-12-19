@@ -4,6 +4,10 @@ All notable changes to GitTree are documented in this file. The format follows [
 
 ## [Unreleased]
 
+### Changed
+
+- **Beginner-friendly onboarding refactor.** The app now opens on a visual Start page with a three-step flow and three primary actions (open a local project, view a cloud project, continue recent work). Sidebar and page names use everyday language (“项目”, “云端项目”, “并行工作”, “记录”), while GitHub connection, graph, node-detail and sync labels explain concepts as “版本 / 开发线 / 协作请求 / 合并点 / 改动记录”. Technical commands remain available inside preview/detail sections.
+
 ### Documentation
 
 - Rewrote README around the project background and strengths, with a custom pink/mint banner, original mascot, Mermaid architecture/workflow diagram, version-graph illustration, refreshed current-theme screenshots, feature map, quick-start guide and security notes.

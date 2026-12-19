@@ -192,7 +192,7 @@ export function GitHubView() {
       const nextStatus = await call(window.gtm.github.connect(token.trim()));
       setStatus(nextStatus);
       setToken('');
-      setNotice('GitHub 已连接，Personal Access Token 已加密保存在本机。');
+      setNotice('已经连上 GitHub，访问口令已安全保存在本机。');
       await loadAdded();
     } catch (connectError) {
       setError(toErrorInfo(connectError));
@@ -212,7 +212,7 @@ export function GitHubView() {
       setDetail(null);
       setGraph(null);
       setAccessible(null);
-      setNotice('已断开 GitHub 连接；本机缓存仍可离线浏览。');
+      setNotice('已退出 GitHub 连接；看过的内容仍可在本机查看。');
     } catch (disconnectError) {
       setError(toErrorInfo(disconnectError));
     } finally {
@@ -282,7 +282,7 @@ export function GitHubView() {
       const next = await call(window.gtm.github.setLocalAssociations(detail.info.fullName, [...selectedLocalIds]));
       setGraph(next);
       setLocalModalOpen(false);
-      setNotice('本地仓库关联已保存；版本图中的提交来源已更新。');
+      setNotice('本机项目选择已保存，图里的来源也会跟着更新。');
     } catch (localError) {
       setError(toErrorInfo(localError));
     } finally {
@@ -339,7 +339,7 @@ export function GitHubView() {
     setError(null);
     try {
       await call(window.gtm.github.removeRepository(fullName));
-      setNotice(`已从列表移除 ${fullName}（GitHub 上的仓库不受影响）。`);
+      setNotice(`已从我的列表移除 ${fullName}（GitHub 上的项目还在）。`);
       await loadAdded();
     } catch (removeError) {
       setError(toErrorInfo(removeError));
@@ -384,11 +384,10 @@ export function GitHubView() {
       <div className="github-page github-connect-page">
         <div className="gh-connect-card">
           <div className="gh-connect-mascot"><BrandMascot size={92} /></div>
-          <span className="eyebrow">GITHUB PROJECTS</span>
-          <h2>连接你的 GitHub 项目</h2>
+          <span className="eyebrow">云端项目</span>
+          <h2>连接 GitHub，看看项目的成长</h2>
           <p>
-            使用 Personal Access Token 只读访问仓库信息、Release、Tag、分支与 Pull Request。Token 由主进程通过系统安全凭据存储，
-            不会写入普通 JSON 文件或日志，也不会显示在界面中。
+            用 GitHub 给你的“专用钥匙”连接一次，就能看项目有哪些版本、改了哪些内容。钥匙只保存在你的电脑里，不会写进普通文件或日志，也不会显示在界面上。
           </p>
           {!status?.secureStorageAvailable ? (
             <AlertBox tone="warning" title="系统安全凭据存储不可用">
@@ -397,7 +396,7 @@ export function GitHubView() {
           ) : null}
           {error ? <AlertBox tone="error" title="GitHub 连接失败"><div>{error.message}</div>{error.solution ? <div className="alert-solution">{error.solution}</div> : null}</AlertBox> : null}
           <form className="gh-connect-form" onSubmit={connect}>
-            <label htmlFor="github-token">Personal Access Token</label>
+            <label htmlFor="github-token">GitHub 访问口令</label>
             <input
               id="github-token"
               type="password"
@@ -409,11 +408,11 @@ export function GitHubView() {
               disabled={connecting}
             />
             <div className="gh-token-hint">
-              在 GitHub Settings → Developer settings → Personal access tokens 创建 Token；公开仓库仅需读取权限，私有仓库需授权 repo 读取。
+              在 GitHub 的“设置 → 开发者设置 → 个人访问令牌”中生成一个只读令牌；把它想象成一把只给 GitTree 用的钥匙。
             </div>
             <button type="submit" className="btn btn-primary" disabled={!token.trim() || connecting}>
               {connecting ? <Loader2 size={15} className="spin" /> : <GitBranch size={15} />}
-              连接 GitHub
+              连接并开始
             </button>
           </form>
           {notice ? <div className="gh-notice">{notice}</div> : null}
@@ -451,7 +450,7 @@ export function GitHubView() {
               data-testid="github-repo-switch"
             >
               <GitBranch size={14} />
-              <span>{detail ? detail.info.fullName : '选择仓库'}</span>
+              <span>{detail ? detail.info.fullName : '选择项目'}</span>
               <ChevronDown size={13} />
             </button>
             {repoMenuOpen ? (
@@ -461,15 +460,15 @@ export function GitHubView() {
                   <input
                     value={search}
                     onChange={(event) => setSearch(event.target.value)}
-                    placeholder="搜索已添加的仓库"
-                    aria-label="搜索已添加的 GitHub 仓库"
+                    placeholder="搜索我的项目"
+                    aria-label="搜索我的云端项目"
                     spellCheck={false}
                   />
                 </div>
                 {added.length === 0 ? (
-                  <div className="gh-repo-menu-empty">还没有 GitHub 项目。</div>
+                  <div className="gh-repo-menu-empty">还没有云端项目。</div>
                 ) : filteredAdded.length === 0 ? (
-                  <div className="gh-repo-menu-empty">没有匹配的仓库。</div>
+                  <div className="gh-repo-menu-empty">没有匹配的项目。</div>
                 ) : (
                   <div className="gh-repo-list gh-repo-menu-list">
                     {filteredAdded.map((item) => (
@@ -490,37 +489,37 @@ export function GitHubView() {
             ) : null}
           </div>
           <button type="button" className="btn btn-secondary btn-sm" onClick={() => void openBrowse()} data-testid="github-browse-repos">
-            <Plus size={14} /> 添加仓库
+            <Plus size={14} /> 添加项目
           </button>
           <button type="button" className="btn btn-ghost-danger btn-sm" onClick={() => setDisconnectOpen(true)}>
-            <LogOut size={14} /> 断开
+            <LogOut size={14} /> 退出连接
           </button>
         </div>
       </div>
 
       <div className="gh-workspace">
-        <section className="gh-repo-main" aria-label="GitHub 仓库详情">
+        <section className="gh-repo-main" aria-label="云端项目详情">
           {detailLoading ? (
             <div className="gh-main-loading">
-              <Loader2 size={22} className="spin" /> 正在读取仓库缓存…
+              <Loader2 size={22} className="spin" /> 正在回忆这个项目…
             </div>
           ) : !detail ? (
             <div className="gh-main-empty">
               <div className="gh-empty-mark"><BrandMascot size={60} /></div>
-              <strong>选择一个 GitHub 仓库</strong>
-              <span>仓库概要、Release、Tag、分支与 Pull Request 会缓存在本机，断网时仍可查看。</span>
+              <strong>选择一个云端项目</strong>
+              <span>项目的版本和变化会保存在本机；断网时也能继续看。</span>
             </div>
           ) : (
             <>
               <header className="gh-repo-header">
                 <div>
-                  <span className="eyebrow">{detail.info.private ? 'PRIVATE REPOSITORY' : 'PUBLIC REPOSITORY'}</span>
+                  <span className="eyebrow">{detail.info.private ? '私有项目' : '公开项目'}</span>
                   <h2>{detail.info.owner}/<strong>{detail.info.name}</strong></h2>
-                  <p>{detail.info.description || '暂无仓库描述。'}</p>
+                  <p>{detail.info.description || '这个项目还没有写介绍。'}</p>
                   <div className="gh-repo-meta">
                     {repoStats(detail.info)}
-                    <span>默认分支 {detail.info.defaultBranch}</span>
-                    {detail.info.pushedAt ? <span>最近推送 {relativeTime(detail.info.pushedAt)}</span> : null}
+                    <span>主开发线 {detail.info.defaultBranch}</span>
+                    {detail.info.pushedAt ? <span>最近更新 {relativeTime(detail.info.pushedAt)}</span> : null}
                   </div>
                 </div>
                 <div className="gh-repo-actions">
@@ -531,7 +530,7 @@ export function GitHubView() {
                     disabled={refreshing}
                     data-testid="github-refresh-repo"
                   >
-                    <RefreshCw size={14} className={refreshing ? 'spin' : ''} /> {refreshing ? '正在更新…' : '刷新'}
+                    <RefreshCw size={14} className={refreshing ? 'spin' : ''} /> {refreshing ? '正在更新…' : '更新'}
                   </button>
                   <button
                     type="button"
@@ -539,7 +538,7 @@ export function GitHubView() {
                     onClick={() => void removeRepository(detail.info.fullName)}
                     disabled={actionBusy === detail.info.fullName}
                   >
-                    从列表移除
+                    从我的列表移除
                   </button>
                 </div>
               </header>
@@ -562,24 +561,24 @@ export function GitHubView() {
                 <div className="gh-section-head">
                   <div>
                     <span className="eyebrow">LOCAL REPOSITORIES</span>
-                    <h3>关联的本地仓库</h3>
+                    <h3>这个项目的本机副本</h3>
                   </div>
                   <div className="gh-local-actions">
                     <span className="section-count">
-                      {graph?.localRepositories.length ?? 0} 个克隆
+                      {graph?.localRepositories.length ?? 0} 个本机副本
                       {graph?.associationManual ? ' · 手动关联' : graph && graph.localRepositories.length > 0 ? ' · 自动匹配' : ''}
                     </span>
                     <button type="button" className="btn btn-secondary btn-sm" onClick={() => setSyncOpen(true)} data-testid="github-sync-open">
-                      同步管理
+                      获取 / 上传更新
                     </button>
                     <button type="button" className="btn btn-secondary btn-sm" onClick={() => void openLocalModal()} data-testid="github-local-manage">
-                      管理关联
+                      选择本机项目
                     </button>
                   </div>
                 </div>
                 {!graph || graph.localRepositories.length === 0 ? (
                   <div className="gh-empty-inline">
-                    尚未关联本地 Git 仓库。GitTree 会根据 Remote URL 自动匹配；匹配失败时可在“管理关联”中手动指定。
+                    还没有找到本机上的副本。GitTree 会按项目的来源地址自动寻找；也可以点击“选择本机项目”手动指定。
                   </div>
                 ) : (
                   <div className="gh-local-list">
@@ -594,11 +593,11 @@ export function GitHubView() {
                         </div>
                         <div className="gh-local-worktrees">
                           {repo.worktrees.length === 0 ? (
-                            <span className="gh-node-muted">未读取到 Worktree</span>
+                            <span className="gh-node-muted">没有找到工作区</span>
                           ) : (
                             repo.worktrees.map((worktree) => (
                               <span className="gh-worktree-chip" key={worktree.path} title={worktree.path}>
-                                {worktree.isMain ? '主工作区' : worktree.branch || '游离 HEAD'}
+                                {worktree.isMain ? '工作区' : worktree.branch || '还没有选开发线'}
                               </span>
                             ))
                           )}
@@ -611,42 +610,42 @@ export function GitHubView() {
 
               <div className="gh-summary-grid">
                 <div className="gh-summary-card">
-                  <span className="eyebrow">RELEASES</span>
+                  <span className="eyebrow">版本</span>
                   <strong>{detail.releases.length}</strong>
-                  <span>已缓存版本说明</span>
+                  <span>发布过的版本</span>
                 </div>
                 <div className="gh-summary-card">
-                  <span className="eyebrow">TAGS</span>
+                  <span className="eyebrow">版本标签</span>
                   <strong>{detail.tags.length}</strong>
-                  <span>版本标签</span>
+                  <span>用来标记重要时刻</span>
                 </div>
                 <div className="gh-summary-card">
-                  <span className="eyebrow">BRANCHES</span>
+                  <span className="eyebrow">开发线</span>
                   <strong>{detail.branches.length}</strong>
-                  <span>分支</span>
+                  <span>同时推进的方向</span>
                 </div>
                 <div className="gh-summary-card">
-                  <span className="eyebrow">COMMITS</span>
+                  <span className="eyebrow">改动记录</span>
                   <strong>{detail.commits.length}</strong>
-                  <span>近两个月关键提交</span>
+                  <span>最近两个月的改动</span>
                 </div>
                 <div className="gh-summary-card">
-                  <span className="eyebrow">PULL REQUESTS</span>
+                  <span className="eyebrow">协作请求</span>
                   <strong>{detail.pullRequests.length}</strong>
-                  <span>开发活动</span>
+                  <span>大家好一起做的事</span>
                 </div>
               </div>
 
               <section className="gh-section">
                 <div className="gh-section-head">
                   <div>
-                    <span className="eyebrow">RECENT RELEASES</span>
-                    <h3>最近版本</h3>
+                    <span className="eyebrow">最近的版本</span>
+                    <h3>项目发布过什么</h3>
                   </div>
-                  <span className="section-count">{detail.releases.length} 个 Release</span>
+                  <span className="section-count">{detail.releases.length} 个版本</span>
                 </div>
                 {detail.releases.length === 0 ? (
-                  <div className="gh-empty-inline">这个仓库还没有已发布的 Release。</div>
+                  <div className="gh-empty-inline">这个项目还没有发布过版本。</div>
                 ) : (
                   <div className="gh-release-list">
                     {detail.releases.slice(0, 6).map((release) => (
@@ -671,12 +670,12 @@ export function GitHubView() {
               </section>
 
               <section className="gh-section gh-cache-note">
-                <span className="eyebrow">LOCAL CACHE</span>
+                <span className="eyebrow">保存在本机</span>
                 <p>
-                  {detail.lastSyncAt ? `最近同步 ${relativeTime(detail.lastSyncAt)}` : '尚未完成完整同步'}
-                  {detail.fromCache ? ' · 当前展示包含本地缓存数据' : ' · 通过 GitHub API 更新'}
+                  {detail.lastSyncAt ? `最近更新 ${relativeTime(detail.lastSyncAt)}` : '还没有完整更新过'}
+                  {detail.fromCache ? ' · 现在看到的是本机保存的内容' : ' · 刚刚从 GitHub 更新'}
                 </p>
-                <p>版本演进图由本地缓存实时构建；本地提交融合与同步管理将在后续阶段接入。</p>
+                <p>点开项目里的图，就能沿着时间看它怎么一步步变成现在这样。</p>
               </section>
             </>
           )}
@@ -685,8 +684,8 @@ export function GitHubView() {
 
       {browseOpen ? (
         <Modal
-          title="添加 GitHub 仓库"
-          eyebrow="选择可访问的仓库，或输入 owner/repo"
+          title="添加云端项目"
+          eyebrow="从你有权限的项目里选，或输入 owner/repo"
           icon={GitBranch}
           size="lg"
           onClose={() => setBrowseOpen(false)}
@@ -700,7 +699,7 @@ export function GitHubView() {
                 void addRepository(manualName);
               }}
             >
-              <label htmlFor="github-manual-repo">手动添加仓库</label>
+              <label htmlFor="github-manual-repo">输入项目地址</label>
               <div className="gh-manual-row">
                 <input
                   id="github-manual-repo"
@@ -720,16 +719,16 @@ export function GitHubView() {
               <input
                 value={accessibleSearch}
                 onChange={(event) => setAccessibleSearch(event.target.value)}
-                placeholder="搜索可访问的 GitHub 仓库"
-                aria-label="搜索可访问的 GitHub 仓库"
+                placeholder="搜索可以查看的项目"
+                aria-label="搜索可以查看的云端项目"
                 spellCheck={false}
               />
             </div>
-            {accessible?.warning ? <AlertBox tone="warning" title="已加载本地仓库缓存"><div>{accessible.warning}</div></AlertBox> : null}
+            {accessible?.warning ? <AlertBox tone="warning" title="现在看到的是本机保存的内容"><div>{accessible.warning}</div></AlertBox> : null}
             {accessibleLoading ? (
-              <div className="gh-browse-loading"><Loader2 size={18} className="spin" /> 正在获取可访问仓库…</div>
+              <div className="gh-browse-loading"><Loader2 size={18} className="spin" /> 正在看看你能访问哪些项目…</div>
             ) : filteredAccessible.length === 0 ? (
-              <div className="gh-empty-inline">{accessible?.repositories.length ? '没有匹配的仓库。' : '当前 Token 没有可访问的 GitHub 仓库。'}</div>
+              <div className="gh-empty-inline">{accessible?.repositories.length ? '没有匹配的项目。' : '这把钥匙暂时看不到任何项目。'}</div>
             ) : (
               <div className="gh-browse-list">
                 {filteredAccessible.map((repo) => {
@@ -738,7 +737,7 @@ export function GitHubView() {
                     <div className="gh-browse-row" key={repo.id}>
                       <div className="gh-browse-text">
                         <strong>{repo.fullName}</strong>
-                        <span>{repo.description || '暂无描述'}</span>
+                        <span>{repo.description || '这个项目还没有写介绍'}</span>
                         {repoStats(repo)}
                       </div>
                       <button
@@ -769,8 +768,8 @@ export function GitHubView() {
 
       {localModalOpen ? (
         <Modal
-          title="管理本地仓库关联"
-          eyebrow="选择属于这个 GitHub 仓库的本地克隆"
+          title="选择本机项目"
+          eyebrow="哪些本机文件夹属于这个云端项目"
           icon={GitBranch}
           size="lg"
           onClose={() => {
@@ -782,19 +781,19 @@ export function GitHubView() {
                 取消
               </button>
               <button type="button" className="btn btn-primary" onClick={() => void saveLocalAssociations()} disabled={localSaving || localLoading} data-testid="github-local-save">
-                {localSaving ? '正在保存…' : '保存关联'}
+                {localSaving ? '正在保存…' : '保存选择'}
               </button>
             </>
           }
         >
           <div className="gh-local-modal" data-testid="github-local-modal">
             <p className="gh-token-hint">
-              一个 GitHub 仓库可以关联多个本地克隆；每个本地仓库的 Worktree 状态相互独立。取消全部勾选会保存为“手动无关联”，不会删除任何本地仓库或文件。
+              一个云端项目可以对应多个本机文件夹，每个文件夹里的工作区各自独立。全部取消勾选会保存为“不关联”，不会删除任何文件和项目。
             </p>
             {localLoading ? (
-              <div className="gh-browse-loading"><Loader2 size={18} className="spin" /> 正在读取本地仓库…</div>
+              <div className="gh-browse-loading"><Loader2 size={18} className="spin" /> 正在看看你的本机项目…</div>
             ) : allLocalRepos.length === 0 ? (
-              <div className="gh-empty-inline">本地模块还没有仓库，请先在“本地仓库”页面添加仓库。</div>
+              <div className="gh-empty-inline">还没有本机项目，请先在“我的项目”里打开一个项目文件夹。</div>
             ) : (
               <div className="gh-local-option-list">
                 {allLocalRepos.map((repo) => {
@@ -817,7 +816,7 @@ export function GitHubView() {
                         <strong>{repo.name}</strong>
                         <span>{repo.path}</span>
                         <small>
-                          {repo.worktrees.length} 个 Worktree · {repo.githubRepositories.length > 0 ? repo.githubRepositories.join('、') : repo.remotes.join('、') || '未配置 Remote'}
+                          {repo.worktrees.length} 个工作区 · {repo.githubRepositories.length > 0 ? repo.githubRepositories.join('、') : repo.remotes.join('、') || '还没有设置来源地址'}
                         </small>
                       </span>
                     </label>
@@ -831,19 +830,19 @@ export function GitHubView() {
 
       {disconnectOpen ? (
         <ConfirmDialog
-          title="断开 GitHub 连接"
+          title="退出 GitHub 连接"
           eyebrow={status.account?.login}
           icon={AlertTriangle}
           tone="warning"
-          confirmLabel={disconnecting ? '正在断开…' : '断开连接'}
+          confirmLabel={disconnecting ? '正在退出…' : '退出连接'}
           busy={disconnecting}
           onClose={() => {
             if (!disconnecting) setDisconnectOpen(false);
           }}
           onConfirm={() => void disconnect()}
         >
-          <p className="confirm-lead">断开后，本机保存的 GitHub Token 会被删除，后台更新停止。</p>
-          <p className="confirm-note">已缓存的仓库元数据、Release 与 Commit 仍保留在本机，可继续离线浏览；不会影响 GitHub 上的仓库或本地 Git 仓库。</p>
+          <p className="confirm-lead">退出后，本机保存的 GitHub 访问口令会被删除，后台检查也会停止。</p>
+          <p className="confirm-note">已经看过的项目内容仍留在本机，可以继续离线查看；GitHub 上的项目和本机文件夹都不会受到影响。</p>
         </ConfirmDialog>
       ) : null}
     </div>

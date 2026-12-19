@@ -5,6 +5,7 @@ import {
   FolderOpen,
   FolderPlus,
   GitBranch,
+  House,
   Layers,
   ListTodo,
   Loader2,
@@ -47,22 +48,25 @@ import { SettingsView } from './components/SettingsView';
 import { TaskMaintenanceModal } from './components/TaskMaintenanceModal';
 import { ToastViewport } from './components/Toast';
 import { WorktreesView } from './components/WorktreesView';
+import { StartView } from './components/StartView';
 
-type Page = 'github' | 'worktrees' | 'branches' | 'logs' | 'settings';
+type Page = 'start' | 'github' | 'worktrees' | 'branches' | 'logs' | 'settings';
 
-const PAGE_ORDER: Page[] = ['github', 'worktrees', 'branches', 'logs', 'settings'];
+const PAGE_ORDER: Page[] = ['start', 'github', 'worktrees', 'branches', 'logs', 'settings'];
 const PAGE_TITLES: Record<Page, string> = {
-  github: 'GitHub 项目',
-  worktrees: '工作区总览',
-  branches: '分支管理',
-  logs: '操作日志',
+  start: '开始',
+  github: '云端项目',
+  worktrees: '我的项目',
+  branches: '并行工作',
+  logs: '操作记录',
   settings: '设置',
 };
 const PAGE_SUBTITLES: Record<Page, string> = {
-  github: '连接 GitHub 仓库，浏览版本数据与开发活动。',
-  worktrees: '用独立工作区并行开发多个分支，同时保持主工作区不受打扰。',
-  branches: '查看本地与远程分支、合并状态，以及它们被哪些工作区使用。',
-  logs: '每一次 Git 写入操作、命令输出与执行结果都有迹可循。',
+  start: '先看懂项目的变化，再决定下一步；不需要记住所有 Git 术语。',
+  github: '连接 GitHub，看看项目从第一个版本走到现在。',
+  worktrees: '每个功能一个工作区，互不打扰；随时知道哪里改了什么。',
+  branches: '查看不同开发线如何并行、在哪里汇合。',
+  logs: '查看你做过哪些操作，以及每一次的结果。',
   settings: '让 GitTree 适应你的工作方式，所有更改都会自动保存在本地。',
 };
 
@@ -100,11 +104,12 @@ interface SidebarProps {
 }
 
 const NAV_ITEMS: { page: Page; label: string; icon: typeof Layers; shortcut: string }[] = [
-  { page: 'github', label: 'GitHub 项目', icon: GitBranch, shortcut: 'Ctrl 1' },
-  { page: 'worktrees', label: '本地仓库', icon: Layers, shortcut: 'Ctrl 2' },
-  { page: 'branches', label: '分支管理', icon: GitBranch, shortcut: 'Ctrl 3' },
-  { page: 'logs', label: '操作日志', icon: ScrollText, shortcut: 'Ctrl 4' },
-  { page: 'settings', label: '设置', icon: Settings, shortcut: 'Ctrl 5' },
+  { page: 'start', label: '开始', icon: House, shortcut: 'Ctrl 1' },
+  { page: 'github', label: '云端项目', icon: GitBranch, shortcut: 'Ctrl 2' },
+  { page: 'worktrees', label: '我的项目', icon: Layers, shortcut: 'Ctrl 3' },
+  { page: 'branches', label: '并行工作', icon: GitBranch, shortcut: 'Ctrl 4' },
+  { page: 'logs', label: '操作记录', icon: ScrollText, shortcut: 'Ctrl 5' },
+  { page: 'settings', label: '设置', icon: Settings, shortcut: 'Ctrl 6' },
 ];
 
 function Sidebar({
@@ -133,21 +138,21 @@ function Sidebar({
         <BrandMark size={38} />
         <div className="brand-text">
           <div className="brand-name">GitTree</div>
-          <div className="brand-sub">Worktree 管理器</div>
+          <div className="brand-sub">看得懂的版本管理</div>
         </div>
         <span className="brand-pill">LOCAL</span>
       </div>
 
       <div className="sidebar-section-head">
-        <span className="sidebar-label">仓库</span>
+        <span className="sidebar-label">项目</span>
         <span className="sidebar-count">{repos.length}</span>
         <button
           type="button"
           className="icon-btn icon-btn-sm sidebar-add-btn"
           onClick={onAddRepo}
           disabled={addingRepo || !gitReady}
-          title="添加本地 Git 仓库"
-          aria-label="添加仓库"
+          title="打开本机项目文件夹"
+          aria-label="打开本机项目"
         >
           {addingRepo ? <Loader2 size={15} className="spin" /> : <Plus size={16} />}
         </button>
@@ -159,30 +164,30 @@ function Sidebar({
           <input
             value={repoQuery}
             onChange={(event) => setRepoQuery(event.target.value)}
-            placeholder="筛选仓库"
-            aria-label="筛选仓库"
+            placeholder="搜索项目"
+            aria-label="搜索项目"
             spellCheck={false}
           />
           {repoQuery ? (
-            <button type="button" className="search-clear" onClick={() => setRepoQuery('')} aria-label="清空仓库筛选">
+            <button type="button" className="search-clear" onClick={() => setRepoQuery('')} aria-label="清空项目搜索">
               <X size={13} />
             </button>
           ) : null}
         </div>
       ) : null}
 
-      <div className="repo-list" role="group" aria-label="已添加的仓库">
+      <div className="repo-list" role="group" aria-label="我的项目">
         {repos.length === 0 ? (
           <div className="repo-empty">
             <span className="repo-empty-icon">
               <FolderPlus size={18} />
             </span>
-            <span>还没有添加仓库</span>
-            <small>点击右上角的 + 选择本地仓库文件夹</small>
+            <span>还没有项目</span>
+            <small>点击右上角的 + 选择项目文件夹</small>
           </div>
         ) : filtered.length === 0 ? (
           <div className="repo-empty">
-            <span>没有匹配“{repoQuery.trim()}”的仓库</span>
+            <span>没有匹配“{repoQuery.trim()}”的项目</span>
             <button type="button" className="link-btn" onClick={() => setRepoQuery('')}>
               清除筛选
             </button>
@@ -192,12 +197,12 @@ function Sidebar({
             const active = repo.id === activeRepoId;
             const dirty = repo.worktrees.filter((item) => item.dirty).length;
             const stateLabel = repo.missing
-              ? '目录不可用'
+              ? '文件夹找不到了'
               : !repo.loaded
-                ? '尚未扫描'
+                ? '还没打开'
                 : repo.error
-                  ? '读取失败'
-                  : `${repo.currentBranch || '分离 HEAD'} · ${repo.worktrees.length} 个工作区`;
+                  ? '读取时遇到问题'
+                  : `${repo.currentBranch || '还没选开发线'} · ${repo.worktrees.length} 个工作区`;
             return (
               <button
                 key={repo.id}
@@ -215,7 +220,7 @@ function Sidebar({
                   <span className="repo-name-row">
                     <span className="repo-name">{repo.name}</span>
                     {dirty > 0 ? (
-                      <span className="repo-dirty-dot" title={`${dirty} 个工作区有未提交修改`}>
+                      <span className="repo-dirty-dot" title={`${dirty} 个工作区有没保存的改动`}>
                         {dirty}
                       </span>
                     ) : null}
@@ -334,7 +339,7 @@ export default function App() {
   const [bootError, setBootError] = useState<AppErrorInfo | null>(null);
   const [repos, setRepos] = useState<RepositoryInfo[]>([]);
   const [activeRepoId, setActiveRepoId] = useState<string | null>(null);
-  const [page, setPage] = useState<Page>('worktrees');
+  const [page, setPage] = useState<Page>('start');
   const [settings, setSettings] = useState<AppSettings | null>(null);
   const [logs, setLogs] = useState<OperationLog[]>([]);
   const [logsBusy, setLogsBusy] = useState(false);
@@ -461,7 +466,7 @@ export default function App() {
             : data.repositories[0]?.id ?? null;
         return preferred;
       });
-      setPage('worktrees');
+      setPage('start');
       setBooting(false);
     } catch (error) {
       setBootError(toErrorInfo(error));
@@ -934,7 +939,7 @@ export default function App() {
       }
       return;
     }
-    if (page === 'settings' || page === 'github') return;
+    if (page === 'settings' || page === 'github' || page === 'start') return;
     if (!activeRepo) return;
     if (!gitReady) {
       notify('warning', 'Git 环境尚未就绪', gitEnv?.message || '请先完成 Git 安装并重新检测。');
@@ -1010,7 +1015,7 @@ export default function App() {
         }
         return;
       }
-      if (modifier && !event.shiftKey && !event.altKey && ['1', '2', '3', '4', '5'].includes(key)) {
+      if (modifier && !event.shiftKey && !event.altKey && ['1', '2', '3', '4', '5', '6'].includes(key)) {
         event.preventDefault();
         setPage(PAGE_ORDER[Number(key) - 1]);
       }
@@ -1077,17 +1082,21 @@ export default function App() {
   if (!settings) return <BootScreen />;
 
   const eyebrow =
-    page === 'worktrees'
+    page === 'start'
+      ? '开始'
+      : page === 'github'
+        ? '云端项目'
+        : page === 'worktrees'
       ? activeRepo
-        ? `工作区 / ${activeRepo.name}`
+        ? `我的项目 / ${activeRepo.name}`
         : '开始使用'
       : page === 'branches'
         ? activeRepo
-          ? `分支 / ${activeRepo.name}`
-          : '分支管理'
+          ? `并行工作 / ${activeRepo.name}`
+          : '并行工作'
         : page === 'logs'
-          ? '本地审计记录'
-          : '应用偏好';
+          ? '操作记录'
+          : '偏好设置';
 
   const canCreateWorktree = Boolean(activeRepo && activeRepo.loaded && !repoProblem && gitReady);
   const canCreateBranch = Boolean(activeRepo && activeRepo.loaded && !repoProblem && gitReady);
@@ -1133,32 +1142,32 @@ export default function App() {
                     className="btn btn-secondary topbar-add-btn"
                     onClick={() => void handleAddRepository()}
                     disabled={addingRepo || !gitReady}
-                    title={!gitReady ? 'Git 环境尚未就绪' : '添加本地 Git 仓库'}
+                    title={!gitReady ? 'Git 环境尚未就绪' : '打开本机项目文件夹'}
                     data-testid="topbar-add-repo"
                   >
                     {addingRepo ? <Loader2 size={15} className="spin" /> : <FolderPlus size={15} />}
-                    <span className="btn-label-wide">添加仓库</span>
+                    <span className="btn-label-wide">打开项目</span>
                   </button>
                   <button
                     type="button"
                     className="btn btn-secondary btn-icon-label"
                     onClick={() => void refreshCurrent()}
                     disabled={!activeRepo || refreshingActive || branchLoading}
-                    title="刷新当前仓库（F5）"
+                    title="更新当前项目（F5）"
                     data-testid="topbar-refresh"
                   >
                     <RefreshCw size={15} className={refreshingActive ? 'spin' : ''} />
-                    <span className="btn-label-wide">刷新</span>
+                    <span className="btn-label-wide">更新</span>
                   </button>
                   <button
                     type="button"
                     className="btn btn-primary"
                     onClick={() => handleOpenCreate()}
                     disabled={!canCreateWorktree || addingRepo}
-                    title={!activeRepo ? '请先添加一个仓库' : !gitReady ? 'Git 环境尚未就绪' : '创建 Worktree（Ctrl N）'}
+                    title={!activeRepo ? '请先打开一个项目' : !gitReady ? 'Git 环境尚未就绪' : '新建工作区（Ctrl N）'}
                     data-testid="topbar-create-worktree"
                   >
-                    <Plus size={16} /> 创建工作区
+                    <Plus size={16} /> 新建工作区
                   </button>
                 </>
               ) : null}
@@ -1170,21 +1179,21 @@ export default function App() {
                     className="btn btn-secondary btn-icon-label"
                     onClick={() => void refreshCurrent()}
                     disabled={!activeRepo || topbarBusy}
-                    title="刷新分支列表与仓库状态（F5）"
+                    title="更新开发线和项目状态（F5）"
                     data-testid="topbar-refresh-branches"
                   >
                     <RefreshCw size={15} className={topbarBusy ? 'spin' : ''} />
-                    <span className="btn-label-wide">刷新</span>
+                    <span className="btn-label-wide">更新</span>
                   </button>
                   <button
                     type="button"
                     className="btn btn-primary"
                     onClick={() => setBranchCreateSignal((value) => value + 1)}
                     disabled={!canCreateBranch}
-                    title={!activeRepo ? '请先添加一个仓库' : '创建本地分支（Ctrl N）'}
+                    title={!activeRepo ? '请先打开一个项目' : '新建一条开发线（Ctrl N）'}
                     data-testid="topbar-create-branch"
                   >
-                    <Plus size={16} /> 创建分支
+                    <Plus size={16} /> 新建开发线
                   </button>
                 </>
               ) : null}
@@ -1195,7 +1204,7 @@ export default function App() {
                     type="button"
                     className="btn btn-secondary btn-icon-label"
                     onClick={() => void refreshCurrent()}
-                    title="重新读取操作日志（F5）"
+                    title="重新读取操作记录（F5）"
                     data-testid="topbar-refresh-logs"
                   >
                     <RefreshCw size={15} className={logsBusy ? 'spin' : ''} />
@@ -1208,21 +1217,23 @@ export default function App() {
                     disabled={logs.length === 0}
                     data-testid="topbar-clear-logs"
                   >
-                    <Trash2 size={15} /> 清空日志
+                    <Trash2 size={15} /> 清空记录
                   </button>
                 </>
               ) : null}
 
-              <button
-                type="button"
-                className="icon-btn topbar-theme-btn"
-                onClick={() => setMaintenanceOpen(true)}
-                title="任务维护：未关联任务与待清理队列"
-                aria-label="打开任务维护"
-                data-testid="topbar-task-maintenance"
-              >
-                <ListTodo size={17} />
-              </button>
+              {page !== 'start' ? (
+                <button
+                  type="button"
+                  className="icon-btn topbar-theme-btn"
+                  onClick={() => setMaintenanceOpen(true)}
+                  title="任务维护：未关联任务与待清理队列"
+                  aria-label="打开任务维护"
+                  data-testid="topbar-task-maintenance"
+                >
+                  <ListTodo size={17} />
+                </button>
+              ) : null}
 
               {page !== 'settings' ? (
                 <button
@@ -1277,6 +1288,19 @@ export default function App() {
           ) : null}
 
           <div className="content-area">
+            {page === 'start' ? (
+              <StartView
+                repos={repos}
+                activeRepoId={activeRepoId}
+                gitReady={gitReady}
+                onAddRepository={() => void handleAddRepository()}
+                onOpenRepository={(id) => {
+                  selectRepo(id);
+                  navigate('worktrees');
+                }}
+                onOpenGithub={() => navigate('github')}
+              />
+            ) : null}
             {page === 'github' ? <GitHubView /> : null}
             {page === 'worktrees' ? (
               repoProblem && activeRepo ? (

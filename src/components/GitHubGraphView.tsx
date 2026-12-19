@@ -29,17 +29,17 @@ function edgePath(from: { x: number; y: number }, to: { x: number; y: number }):
 function typeLabel(type: GitHubGraphNode['type']): string {
   switch (type) {
     case 'release':
-      return 'Release';
+      return '版本';
     case 'tag':
-      return 'Tag';
+      return '版本标签';
     case 'branch':
-      return 'Branch';
+      return '开发线';
     case 'pr':
-      return 'Pull Request';
+      return '协作请求';
     case 'merge':
-      return 'Merge';
+      return '合并点';
     default:
-      return 'Commit';
+      return '一次改动';
   }
 }
 
@@ -246,10 +246,10 @@ export function GitHubGraphView({
   }, [selectedCommitSha, detail.info.fullName]);
 
   if (loading && !graph) {
-    return <div className="gh-graph-empty">正在构建版本演进图…</div>;
+    return <div className="gh-graph-empty">正在画出项目的变化…</div>;
   }
   if (!graph || !layout) {
-    return <AlertBox tone="info" title="版本演进图尚未生成"><div>刷新该仓库后即可查看缓存的版本与分支拓扑。</div></AlertBox>;
+    return <AlertBox tone="info" title="还没有项目变化图"><div>点击上方的“更新”，就能看到项目走过的路。</div></AlertBox>;
   }
 
   const nodeById = new Map(graph.nodes.map((node) => [node.id, node]));
@@ -290,23 +290,23 @@ export function GitHubGraphView({
   const zoomBy = (factor: number) => setZoom((current) => Math.min(2.4, Math.max(0.55, Math.round(current * factor * 100) / 100)));
 
   return (
-    <section className="gh-graph-section" aria-label="版本演进图" data-testid="github-graph">
+    <section className="gh-graph-section" aria-label="项目变化图" data-testid="github-graph">
       <div className="gh-section-head">
         <div>
-          <span className="eyebrow">VERSION EVOLUTION</span>
-          <h3>版本演进图</h3>
+          <span className="eyebrow">项目的变化</span>
+          <h3>项目变化图</h3>
         </div>
         <div className="gh-graph-tools">
-          <span className="gh-graph-range">最近 {graph.historyMonths} 个月</span>
+          <span className="gh-graph-range">看最近 {graph.historyMonths} 个月</span>
           <button
             type="button"
             className="btn btn-secondary btn-sm"
             onClick={() => void onLoadHistory(nextHistory)}
             disabled={historyBusy || graph.historyMonths >= 60}
           >
-            {historyBusy ? '加载中…' : `加载更早历史（${nextHistory} 个月）`}
+            {historyBusy ? '正在翻看…' : `看更早的变化（${nextHistory} 个月）`}
           </button>
-          <button type="button" className="icon-btn" onClick={scrollToLatest} title="回到最新版本" aria-label="回到最新版本">
+          <button type="button" className="icon-btn" onClick={scrollToLatest} title="回到现在" aria-label="回到现在">
             <RotateCcw size={14} />
           </button>
           <button type="button" className="icon-btn" onClick={() => zoomBy(0.85)} title="缩小" aria-label="缩小"><Minus size={14} /></button>
@@ -315,8 +315,8 @@ export function GitHubGraphView({
         </div>
       </div>
 
-      <div className="gh-branch-filters" aria-label="分支筛选">
-        <span>分支</span>
+      <div className="gh-branch-filters" aria-label="开发线筛选">
+        <span>开发线</span>
         {branches.map((name, index) => {
           const active = visibleBranches.has(name);
           return (
@@ -335,20 +335,20 @@ export function GitHubGraphView({
               aria-pressed={active}
             >
               <span className="gh-branch-dot" style={{ background: BRANCH_COLORS[index % BRANCH_COLORS.length] }} />
-              {name}{name === graph.defaultBranch ? ' · 默认' : ''}
+              {name}{name === graph.defaultBranch ? ' · 主线' : ''}
             </button>
           );
         })}
-        <span className="gh-source-legend"><i className="gh-source-dot" /> 来源筛选作用于 Commit / Merge 节点</span>
+        <span className="gh-source-legend"><i className="gh-source-dot" /> 颜色和筛选用来看懂：哪些改动在云端，哪些只在本机</span>
       </div>
 
-      <div className="gh-source-filters" aria-label="提交来源筛选">
-        <span>来源</span>
+      <div className="gh-source-filters" aria-label="改动来源筛选">
+        <span>改动在哪里</span>
         {([
           ['all', '全部'],
-          ['remote', '远程独有'],
-          ['local', '本地独有'],
-          ['both', '共有'],
+          ['remote', '只在云端'],
+          ['local', '只在本机'],
+          ['both', '两边都有'],
         ] as const).map(([value, label]) => (
           <button
             key={value}
@@ -361,12 +361,12 @@ export function GitHubGraphView({
           </button>
         ))}
         <span className="gh-source-legend">
-          本地仓库 {graph.localRepositories.length} 个{graph.associationManual ? ' · 手动关联' : graph.localRepositories.length > 0 ? ' · 自动关联' : ''}
+          本机项目 {graph.localRepositories.length} 个{graph.associationManual ? ' · 手动选择' : graph.localRepositories.length > 0 ? ' · 自动找到' : ''}
         </span>
       </div>
 
       {graph.localWarnings.length > 0 ? (
-        <AlertBox tone="warning" title="部分本地仓库历史未能读取">
+        <AlertBox tone="warning" title="有一部分本机记录没能读到">
           <div>{graph.localWarnings.join('；')}</div>
         </AlertBox>
       ) : null}
@@ -403,7 +403,7 @@ export function GitHubGraphView({
             height={layout.height * zoom}
             viewBox={`0 0 ${layout.width} ${layout.height}`}
             role="img"
-            aria-label={`${graph.repoFullName} 的版本演进图`}
+            aria-label={`${graph.repoFullName} 的项目变化图`}
           >
             <g>
               {graph.edges.map((edge) => {
@@ -498,17 +498,17 @@ export function GitHubGraphView({
               <button type="button" className="icon-btn" onClick={() => setSelectedId(null)} aria-label="关闭节点详情"><X size={15} /></button>
             </div>
             <section className="gh-node-section">
-              <h4>基础信息</h4>
+              <h4>这是什么</h4>
               <dl className="gh-node-info">
                 {selectedCommit ? (
                   <>
-                    <InfoRow label="SHA"><code>{selectedCommit.sha.slice(0, 12)}</code></InfoRow>
-                    <InfoRow label="作者">{selectedCommit.authorLogin || selectedCommit.authorName || '未知'}</InfoRow>
-                    <InfoRow label="提交时间">{selectedCommit.committedAt ? new Date(selectedCommit.committedAt).toLocaleString() : '未知'}</InfoRow>
-                    <InfoRow label="父提交">{selectedCommit.parents.length > 0 ? selectedCommit.parents.map((sha) => shortHash(sha)).join('、') : '无'}</InfoRow>
-                    <InfoRow label="来源">
+                    <InfoRow label="编号"><code>{selectedCommit.sha.slice(0, 12)}</code></InfoRow>
+                    <InfoRow label="谁改的">{selectedCommit.authorLogin || selectedCommit.authorName || '未知'}</InfoRow>
+                    <InfoRow label="什么时候">{selectedCommit.committedAt ? new Date(selectedCommit.committedAt).toLocaleString() : '未知'}</InfoRow>
+                    <InfoRow label="上一版是">{selectedCommit.parents.length > 0 ? selectedCommit.parents.map((sha) => shortHash(sha)).join('、') : '第一次改动'}</InfoRow>
+                    <InfoRow label="在哪里">
                       <span className="badge badge-neutral">
-                        {selectedNode.source === 'both' ? '远程 + 本地' : selectedNode.source === 'local' ? '本地独有' : '远程'}
+                        {selectedNode.source === 'both' ? '两边都有' : selectedNode.source === 'local' ? '只在本机' : '在云端'}
                       </span>
                       {localRepositoryNames(selectedNode.localRepositoryIds).length > 0
                         ? ` · ${localRepositoryNames(selectedNode.localRepositoryIds).join('、')}`
@@ -518,61 +518,61 @@ export function GitHubGraphView({
                 ) : null}
                 {selectedRelease ? (
                   <>
-                    <InfoRow label="版本号"><code>{selectedRelease.tagName}</code></InfoRow>
-                    <InfoRow label="发布时间">{selectedRelease.publishedAt ? new Date(selectedRelease.publishedAt).toLocaleString() : '尚未发布'}</InfoRow>
-                    {selectedRelease.authorLogin ? <InfoRow label="发布者">{selectedRelease.authorLogin}</InfoRow> : null}
+                    <InfoRow label="版本"><code>{selectedRelease.tagName}</code></InfoRow>
+                    <InfoRow label="什么时候发布">{selectedRelease.publishedAt ? new Date(selectedRelease.publishedAt).toLocaleString() : '还没有发布'}</InfoRow>
+                    {selectedRelease.authorLogin ? <InfoRow label="谁发布的">{selectedRelease.authorLogin}</InfoRow> : null}
                   </>
                 ) : null}
                 {selectedTag ? (
                   <>
                     <InfoRow label="标签"><code>{selectedTag.name}</code></InfoRow>
-                    <InfoRow label="目标 Commit"><code>{shortHash(selectedTag.commitSha)}</code></InfoRow>
+                    <InfoRow label="标记的改动"><code>{shortHash(selectedTag.commitSha)}</code></InfoRow>
                   </>
                 ) : null}
                 {selectedBranch ? (
                   <>
-                    <InfoRow label="分支"><code>{selectedBranch.name}</code></InfoRow>
-                    <InfoRow label="头提交"><code>{shortHash(selectedBranch.commitSha)}</code></InfoRow>
-                    <InfoRow label="角色">{selectedBranch.name === detail.info.defaultBranch ? '默认分支' : '活跃分支'}</InfoRow>
+                    <InfoRow label="开发线"><code>{selectedBranch.name}</code></InfoRow>
+                    <InfoRow label="最新的改动"><code>{shortHash(selectedBranch.commitSha)}</code></InfoRow>
+                    <InfoRow label="这条路">{selectedBranch.name === detail.info.defaultBranch ? '主线' : '并行的方向'}</InfoRow>
                   </>
                 ) : null}
                 {selectedPr ? (
                   <>
-                    <InfoRow label="编号">#{selectedPr.number}</InfoRow>
-                    <InfoRow label="状态">{selectedPr.merged ? '已合并' : selectedPr.state}</InfoRow>
-                    <InfoRow label="作者">{selectedPr.authorLogin || '未知'}</InfoRow>
-                    <InfoRow label="分支">{selectedPr.headRef || '?'} → {selectedPr.baseRef || '?'}</InfoRow>
+                    <InfoRow label="合作编号">#{selectedPr.number}</InfoRow>
+                    <InfoRow label="现在怎样">{selectedPr.merged ? '已经合并' : selectedPr.state}</InfoRow>
+                    <InfoRow label="谁发起的">{selectedPr.authorLogin || '未知'}</InfoRow>
+                    <InfoRow label="从哪到哪">{selectedPr.headRef || '?'} → {selectedPr.baseRef || '?'}</InfoRow>
                   </>
                 ) : null}
               </dl>
             </section>
             <section className="gh-node-section">
-              <h4>变更详情</h4>
+              <h4>改了什么</h4>
               {selectedRelease?.body ? (
                 <div className="gh-detail-block">
-                  <div className="gh-detail-label">Release 说明 <span>GitHub Release Notes</span></div>
+                  <div className="gh-detail-label">这次更新说了什么 <span>GitHub Release Notes</span></div>
                   <CollapsibleText key={`release:${selectedNode.id}`} text={selectedRelease.body} />
                 </div>
               ) : null}
               {selectedCommit ? (
                 <div className="gh-detail-block">
-                  <div className="gh-detail-label">提交说明 <span>Commit Message</span></div>
+                  <div className="gh-detail-label">这次改动说明了什么 <span>Commit Message</span></div>
                   <CollapsibleText key={`commit:${selectedCommit.sha}`} text={selectedCommit.message} />
                 </div>
               ) : null}
               {selectedPr ? (
                 <div className="gh-detail-block">
-                  <div className="gh-detail-label">Pull Request <span>标题与状态</span></div>
+                  <div className="gh-detail-label">协作请求 <span>标题与状态</span></div>
                   <p className="gh-node-body">{selectedPr.title}</p>
                 </div>
               ) : null}
               {selectedCommit ? (
                 <div className="gh-detail-block">
-                  <div className="gh-detail-label">代码改动 <span>GitHub Patch · 点击文件展开</span></div>
+                  <div className="gh-detail-label">改了哪些文件 <span>GitHub Patch · 点击文件展开</span></div>
                   <div className="gh-commit-detail" data-testid="gh-commit-detail">
                     {commitDetailLoading ? <div className="gh-node-muted">正在按需读取文件变化…</div> : null}
                     {commitDetailError ? <div className="gh-node-muted">文件变化读取失败：{commitDetailError}</div> : null}
-                    {commitDetail?.warning ? <div className="gh-node-muted">当前展示本地缓存：{commitDetail.warning}</div> : null}
+                    {commitDetail?.warning ? <div className="gh-node-muted">现在看到的是本机保存的内容：{commitDetail.warning}</div> : null}
                     {commitDetail ? (
                       <>
                         <div className="gh-commit-stats">
@@ -604,8 +604,8 @@ export function GitHubGraphView({
               ) : null}
             </section>
             <section className="gh-node-section">
-              <h4>开发溯源</h4>
-              {relatedNodes.length === 0 ? <p className="gh-node-muted">当前范围内没有相邻节点。</p> : (
+              <h4>它和谁有关</h4>
+              {relatedNodes.length === 0 ? <p className="gh-node-muted">这段历史里没有直接相连的其他节点。</p> : (
                 <div className="gh-node-related">
                   {relatedNodes.map((node) => (
                     <button type="button" key={node.id} className="gh-related-node" onClick={() => setSelectedId(node.id)}>
@@ -615,7 +615,7 @@ export function GitHubGraphView({
                   ))}
                 </div>
               )}
-              <p className="gh-node-muted">当前范围：最近 {graph.historyMonths} 个月 · 远程数据</p>
+              <p className="gh-node-muted">正在看：最近 {graph.historyMonths} 个月 · 云端数据</p>
             </section>
           </aside>
         ) : null}

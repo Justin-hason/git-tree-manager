@@ -13,14 +13,14 @@ import { call, toErrorInfo } from '../lib/api';
 import { AlertBox, Modal } from './Modal';
 
 function suggestion(analysis: GitHubSyncWorktreeAnalysis): string {
-  if (analysis.error) return '无法读取状态，请检查本地仓库路径。';
-  if (analysis.mergeInProgress) return '当前有未完成的合并，请解决冲突后提交，或中止合并。';
-  if (analysis.dirtyCount > 0) return '存在未提交修改；Pull / Merge 前需要先提交、暂存或清理。';
-  if (!analysis.upstream) return '尚未设置上游分支；Push 时可建立上游跟踪。';
-  if (analysis.ahead > 0 && analysis.behind > 0) return '本地与上游已分叉：建议先 Merge 上游，再 Push。';
-  if (analysis.behind > 0) return '上游有新提交：建议先 Pull。';
-  if (analysis.ahead > 0) return '存在本地新提交：建议 Push。';
-  return '本地与上游一致。';
+  if (analysis.error) return '读不到这个工作区的状态，请检查文件夹还在不在。';
+  if (analysis.mergeInProgress) return '这里有一次合并还没完成：先解决冲突，或者取消这次合并。';
+  if (analysis.dirtyCount > 0) return '还有改动没有保存到版本；先保存或暂存，再获取或合并更新。';
+  if (!analysis.upstream) return '还没有和云端对应；上传时会自动建立对应关系。';
+  if (analysis.ahead > 0 && analysis.behind > 0) return '本机和云端都有新内容：建议先合并云端改动，再上传。';
+  if (analysis.behind > 0) return '云端有新内容：建议先获取更新。';
+  if (analysis.ahead > 0) return '本机有新改动：可以上传。';
+  return '本机和云端一致。';
 }
 
 function riskLabel(risk: GitHubSyncPreview['risk']): string {
@@ -127,8 +127,8 @@ export function GitHubSyncModal({
 
   return (
     <Modal
-      title="同步管理"
-      eyebrow={`${fullName} · 所有操作均需先预览并明确确认`}
+      title="获取与上传更新"
+      eyebrow={`${fullName} · 先看会发生什么，再确认`}
       icon={GitBranch}
       size="lg"
       onClose={() => {
@@ -143,7 +143,7 @@ export function GitHubSyncModal({
       <div className="gh-sync-modal" data-testid="github-sync-modal">
         <div className="gh-sync-top">
           <p className="gh-token-hint">
-            同步操作只在用户明确确认后执行，不会自动 Pull / Push / Merge。当前页面读取的是本机 Git 状态；执行前会再次校验状态，状态变化后确认会失效。
+            这些操作只在你明确点击后执行，不会自动获取、上传或合并。下面看到的是本机现在的状态；执行前会再检查一次，情况变了就需要重新确认。
           </p>
           <button type="button" className="btn btn-secondary btn-sm" onClick={() => void load()} disabled={loading || executing}>
             <RefreshCw size={14} className={loading ? 'spin' : ''} /> 重新检查
@@ -157,8 +157,8 @@ export function GitHubSyncModal({
             onChange={(event) => void updateAutoFetch(event.target.checked)}
           />
           <span>
-            <strong>后台自动 Fetch</strong>
-            <small>每 5 分钟只执行 git fetch --prune，更新远程跟踪引用；不会自动 Pull、Push 或 Merge。默认关闭。</small>
+            <strong>后台自动检查云端更新</strong>
+            <small>每 5 分钟只看一眼云端有没有新内容，不会自动获取更新、上传改动或合并。默认关闭。</small>
           </span>
         </label>
         {error ? (
@@ -181,19 +181,19 @@ export function GitHubSyncModal({
           <div className="gh-sync-preview" data-testid="github-sync-preview">
             <div className="gh-sync-preview-head">
               <div>
-                <span className="eyebrow">PREVIEW · {preview.repositoryName}</span>
+                <span className="eyebrow">执行前预览 · {preview.repositoryName}</span>
                 <h3>{preview.title}</h3>
               </div>
               <span className={`gh-risk-badge gh-risk-${preview.risk}`}>{riskLabel(preview.risk)}</span>
             </div>
             <p className="gh-sync-summary">{preview.summary}</p>
             <dl className="gh-node-info">
-              <div className="gh-info-row"><dt>分支</dt><dd><code>{preview.branch ?? '游离 HEAD'}</code></dd></div>
-              <div className="gh-info-row"><dt>Worktree</dt><dd>{preview.worktreePath}</dd></div>
-              <div className="gh-info-row"><dt>位置</dt><dd>领先 {preview.ahead} · 落后 {preview.behind} · 未提交 {preview.dirtyCount}</dd></div>
-              <div className="gh-info-row"><dt>命令</dt><dd><code>{preview.command}</code></dd></div>
-              <div className="gh-info-row"><dt>影响</dt><dd>{preview.impact.join(' ')}</dd></div>
-              <div className="gh-info-row"><dt>可恢复性</dt><dd>{preview.recoverable ? '在谨慎操作下可恢复；仍建议确认本地与远程备份' : '高风险：可能改写远程历史，恢复需要手动处理'}</dd></div>
+              <div className="gh-info-row"><dt>开发线</dt><dd><code>{preview.branch ?? '还没有选开发线'}</code></dd></div>
+              <div className="gh-info-row"><dt>工作区</dt><dd>{preview.worktreePath}</dd></div>
+              <div className="gh-info-row"><dt>现在的位置</dt><dd>本机有 {preview.ahead} 个改动没上传 · 云端有 {preview.behind} 个改动没拿到 · 还有 {preview.dirtyCount} 项没保存到版本</dd></div>
+              <div className="gh-info-row"><dt>具体操作</dt><dd><code>{preview.command}</code></dd></div>
+              <div className="gh-info-row"><dt>会发生什么</dt><dd>{preview.impact.join(' ')}</dd></div>
+              <div className="gh-info-row"><dt>还能恢复吗</dt><dd>{preview.recoverable ? '在谨慎操作下可以恢复；仍建议确认本机和云端都有备份' : '高风险：可能覆盖云端内容，恢复需要手动处理'}</dd></div>
             </dl>
             {preview.warnings.length > 0 ? (
               <div className="gh-sync-warnings">
@@ -208,7 +208,7 @@ export function GitHubSyncModal({
             {preview.risk === 'high' ? (
               <label className="gh-sync-force-ack">
                 <input type="checkbox" checked={highRiskAck} onChange={(event) => setHighRiskAck(event.target.checked)} />
-                <span>我确认已理解该操作可能覆盖远程提交，并愿意承担恢复成本。</span>
+                <span>我明白这会用本机内容覆盖云端已有的内容，并愿意自己处理恢复。</span>
               </label>
             ) : null}
             <div className="gh-sync-preview-actions">
@@ -220,7 +220,7 @@ export function GitHubSyncModal({
                   onClick={() => void openPreview(preview.repositoryId, preview.worktreePath, 'push', true)}
                   disabled={executing || Boolean(busyKey)}
                 >
-                  改用 force-with-lease 评估
+                  用本机内容覆盖云端（危险）
                 </button>
               ) : null}
               <button
@@ -231,16 +231,16 @@ export function GitHubSyncModal({
                 data-testid="github-sync-execute"
               >
                 {executing ? <Loader2 size={14} className="spin" /> : <AlertTriangle size={14} />}
-                {executing ? '正在执行…' : '确认执行'}
+                {executing ? '正在执行…' : '确认，就这样做'}
               </button>
             </div>
           </div>
         ) : null}
 
         {loading ? (
-          <div className="gh-browse-loading"><Loader2 size={18} className="spin" /> 正在分析本地 Worktree…</div>
+          <div className="gh-browse-loading"><Loader2 size={18} className="spin" /> 正在看看本机项目现在的情况…</div>
         ) : analyses.length === 0 ? (
-          <div className="gh-empty-inline">尚未关联本地仓库；请先在“关联的本地仓库”中管理关联。</div>
+          <div className="gh-empty-inline">还没有找到本机副本；请先在上面“这个项目的本机副本”里选择。</div>
         ) : (
           <div className="gh-sync-list">
             {analyses.map((repository) => (
@@ -255,19 +255,19 @@ export function GitHubSyncModal({
                     <div className="gh-sync-worktree" key={worktree.worktreePath}>
                       <div className="gh-sync-worktree-text">
                         <div className="gh-sync-branch">
-                          <code>{worktree.branch ?? '游离 HEAD'}</code>
-                          {worktree.mergeInProgress ? <span className="badge badge-amber">合并进行中</span> : null}
-                          {worktree.dirtyCount > 0 ? <span className="badge badge-amber">未提交 {worktree.dirtyCount}</span> : null}
+                          <code>{worktree.branch ?? '还没选开发线'}</code>
+                          {worktree.mergeInProgress ? <span className="badge badge-amber">合并还没完成</span> : null}
+                          {worktree.dirtyCount > 0 ? <span className="badge badge-amber">没保存 {worktree.dirtyCount} 项</span> : null}
                         </div>
                         <div className="gh-sync-meta">
-                          {worktree.upstream ? `上游 ${worktree.upstream} · 领先 ${worktree.ahead} · 落后 ${worktree.behind}` : '未设置上游'}
-                          {worktree.conflictFiles.length > 0 ? ` · 冲突 ${worktree.conflictFiles.length}` : ''}
+                          {worktree.upstream ? `对应云端 ${worktree.upstream} · 本机多 ${worktree.ahead} · 云端多 ${worktree.behind}` : '还没有对应云端'}
+                          {worktree.conflictFiles.length > 0 ? ` · 有 ${worktree.conflictFiles.length} 个冲突` : ''}
                         </div>
                         <div className="gh-sync-meta gh-sync-path" title={worktree.worktreePath}>{worktree.worktreePath}</div>
                         <div className="gh-sync-suggestion">{worktree.error || suggestion(worktree)}</div>
                         {worktree.conflictFiles.length > 0 ? (
                           <div className="gh-sync-conflicts">
-                            冲突文件：{worktree.conflictFiles.join('、')}
+                            有冲突的文件：{worktree.conflictFiles.join('、')}
                           </div>
                         ) : null}
                       </div>
@@ -281,7 +281,7 @@ export function GitHubSyncModal({
                             onClick={() => void openPreview(repository.repositoryId, worktree.worktreePath, action)}
                           >
                             {busyKey === `${keyBase}:${action}:normal` ? <Loader2 size={13} className="spin" /> : null}
-                            {action === 'pull' ? 'Pull' : action === 'push' ? 'Push' : action === 'merge' ? 'Merge' : 'Fetch'}
+                            {action === 'pull' ? '获取更新' : action === 'push' ? '上传改动' : action === 'merge' ? '合并云端' : '检查云端'}
                           </button>
                         ))}
                         {worktree.mergeInProgress ? (
@@ -291,7 +291,7 @@ export function GitHubSyncModal({
                             disabled={Boolean(busyKey) || executing}
                             onClick={() => void openPreview(repository.repositoryId, worktree.worktreePath, 'abort-merge')}
                           >
-                            中止合并
+                            取消合并
                           </button>
                         ) : null}
                       </div>

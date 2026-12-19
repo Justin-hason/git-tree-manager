@@ -82,7 +82,7 @@ async function runWelcomeSmoke() {
   const session = await launchApp(dataDir);
   try {
     const { page } = session;
-    await page.waitForSelector('.welcome', { timeout: 20_000 });
+    await page.waitForSelector('[data-testid="start-view"]', { timeout: 20_000 });
     const csp = await page.locator('meta[http-equiv="Content-Security-Policy"]').getAttribute('content');
     assert.ok(csp && csp.includes("default-src 'self'"), 'production CSP meta tag should exist');
     assert.ok(csp.includes("script-src 'self'"));
@@ -92,8 +92,8 @@ async function runWelcomeSmoke() {
     assert.ok(csp.includes("frame-src 'none'"));
     assert.equal(csp.includes('unsafe-inline'), false, 'production CSP must not allow unsafe-inline');
     assert.equal(csp.includes('unsafe-eval'), false, 'production CSP must not allow unsafe-eval');
-    assert.match(await page.locator('.welcome h1').innerText(), /多个分支/);
-    assert.equal(await page.getByTestId('welcome-add-repo').isEnabled(), true);
+    assert.match(await page.locator('.start-hero h1').innerText(), /先看懂/);
+    assert.equal(await page.getByTestId('start-add-repo').isEnabled(), true);
     await page.waitForTimeout(250);
     await screenshot(page, 'welcome-light');
     await page.getByTestId('nav-settings').click();
@@ -127,13 +127,14 @@ async function runMainFlow() {
   let stateAfterDark;
   try {
     const { page, pageErrors, consoleErrors } = first;
+    await page.getByTestId('nav-worktrees').click();
     await page.waitForSelector('[data-testid="worktree-row-feature-login"]', { timeout: 25_000 });
     await page.waitForFunction(() => document.querySelectorAll('.wt-row').length === 6);
     assert.equal(await page.locator('.wt-row').count(), 6);
     assert.equal(await page.locator('.stat-card .stat-value').nth(0).innerText(), '6');
     assert.equal(await page.locator('.stat-card .stat-value').nth(2).innerText(), '1');
     assert.equal(await page.locator('.stat-card .stat-value').nth(3).innerText(), '2');
-    assert.match(await page.locator('body').innerText(), /1 个 Worktree 的目录已经不存在/);
+    assert.match(await page.locator('body').innerText(), /1 个工作区的文件夹找不到了/);
     assert.match(await page.getByTestId('worktree-row-feature-login').innerText(), /修改 1/);
     assert.match(await page.getByTestId('worktree-row-feature-login').innerText(), /新增 2/);
     assert.match(await page.getByTestId('worktree-row-feature-login').innerText(), /删除 1/);
@@ -172,7 +173,7 @@ async function runMainFlow() {
       throw error;
     }
     const menuLabels = await page.locator('.ctx-menu .ctx-item').allTextContents();
-    for (const expected of ['打开工作区文件夹', '在终端中打开', '使用 VS Code 打开', '复制工作区路径', '复制分支名称', '查看详细信息', '刷新工作区状态', '删除 Worktree']) {
+    for (const expected of ['打开工作区文件夹', '在终端中打开', '使用 VS Code 打开', '复制工作区路径', '复制开发线名称', '查看详细信息', '刷新工作区状态', '删除工作区']) {
       assert.ok(menuLabels.some((label) => label.includes(expected)), `context menu should include ${expected}`);
     }
     await page.keyboard.press('Escape');
@@ -478,7 +479,7 @@ async function runMainFlow() {
     console.log('  → GitHub projects page');
     await page.getByTestId('nav-github').click();
     await page.waitForSelector('#github-token');
-    assert.match(await page.locator('.github-page').innerText(), /连接你的 GitHub 项目/);
+    assert.match(await page.locator('.github-page').innerText(), /连接 GitHub，看看项目的成长/);
     await page.waitForTimeout(120);
     await screenshot(page, 'github-connect');
 
@@ -512,6 +513,7 @@ async function runMainFlow() {
   const second = await launchApp(fx.dataDir);
   try {
     const { page, pageErrors } = second;
+    await page.getByTestId('nav-worktrees').click();
     await page.waitForSelector('[data-testid="worktree-row-feature-checkout-flow"]', { timeout: 25_000 });
     assert.equal(await page.locator('.wt-row').count(), 6); // old missing record was pruned; new worktree added
     await page.waitForFunction(() => document.documentElement.dataset.theme === 'dark');

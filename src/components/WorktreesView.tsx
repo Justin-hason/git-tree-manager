@@ -606,28 +606,28 @@ function Welcome({ onAddRepository, gitReady }: { onAddRepository: () => void; g
   return (
     <div className="welcome">
       <div className="welcome-copy">
-        <span className="eyebrow">LOCAL-FIRST GIT WORKTREES</span>
+        <span className="eyebrow">本地优先 · 工作区</span>
         <h1>
-          把多个分支，
+          把不同的工作，
           <br />
           放进各自的<span className="welcome-accent">工作区</span>。
         </h1>
         <p>
-          GitTree 把 Git Worktree 的常用操作变成清晰的可视化步骤。每个分支拥有独立目录，同时开发、互不打扰，所有版本控制仍然由本机 Git 完成。
+          不用记命令。每一个工作区都是一个独立的文件夹：你可以同时做不同方向的工作，互不打扰；所有保存和恢复仍由本机 Git 完成。
         </p>
         <div className="welcome-steps">
           <div className="welcome-step">
             <span className="step-no">01</span>
             <div>
-              <strong>添加本地仓库</strong>
-              <span>选择已有的 Git 仓库文件夹，无需登录</span>
+              <strong>打开本机项目</strong>
+              <span>选择一个已有的项目文件夹，无需登录</span>
             </div>
           </div>
           <div className="welcome-step">
             <span className="step-no">02</span>
             <div>
-              <strong>创建 Worktree</strong>
-              <span>从已有分支、远程分支或新分支开始</span>
+              <strong>新建工作区</strong>
+              <span>从一个已有方向或新方向开始</span>
             </div>
           </div>
           <div className="welcome-step">
@@ -640,7 +640,7 @@ function Welcome({ onAddRepository, gitReady }: { onAddRepository: () => void; g
         </div>
         <div className="welcome-cta">
           <button type="button" className="btn btn-primary btn-lg" onClick={onAddRepository} disabled={!gitReady} data-testid="welcome-add-repo">
-            <FolderPlus size={17} /> 添加本地仓库
+            <FolderPlus size={17} /> 打开本机项目
           </button>
           <span className="welcome-note">
             <Lock size={13} /> 纯本地运行 · 不需要账号 · 不联网也能管理
@@ -966,10 +966,10 @@ export function WorktreesView({
       { id: 'copy-path', label: '复制工作区路径', icon: Copy, onSelect: () => handleCopyPath(worktree.path) },
       {
         id: 'copy-branch',
-        label: '复制分支名称',
+        label: '复制开发线名称',
         icon: GitBranch,
         disabled: !worktree.branch,
-        hint: !worktree.branch ? '分离 HEAD 状态' : undefined,
+        hint: !worktree.branch ? '还没选开发线' : undefined,
         onSelect: () => handleCopyBranch(worktree.branch),
       },
       {
@@ -987,7 +987,7 @@ export function WorktreesView({
       { id: 'refresh', label: '刷新工作区状态', icon: RefreshCw, onSelect: onRefresh },
       {
         id: 'delete',
-        label: '删除 Worktree…',
+        label: '删除工作区…',
         icon: Trash2,
         danger: true,
         separatorBefore: true,
@@ -1021,7 +1021,7 @@ export function WorktreesView({
             <div className="stat-text">
               <span className="stat-label">干净工作区</span>
               <span className="stat-value">{cleanCount}</span>
-              <span className="stat-sub">没有未提交的修改</span>
+          <span className="stat-sub">没有还没保存的改动</span>
             </div>
           </div>
           <div className="stat-card stat-dirty">
@@ -1031,7 +1031,7 @@ export function WorktreesView({
             <div className="stat-text">
               <span className="stat-label">有修改</span>
               <span className="stat-value">{dirtyCount}</span>
-              <span className="stat-sub">{dirtyCount > 0 ? '切换或删除前需要先处理' : '所有修改都已提交'}</span>
+              <span className="stat-sub">{dirtyCount > 0 ? '切换或删除前需要先处理' : '所有改动都已保存'}</span>
             </div>
           </div>
           <div className="stat-card stat-attention">
@@ -1052,8 +1052,8 @@ export function WorktreesView({
               <AlertTriangle size={17} />
             </span>
             <div className="missing-banner-text">
-              <strong>{missing.length} 个 Worktree 的目录已经不存在</strong>
-              <span>清理只会移除这些失效的 Git 元数据，不会删除任何实际文件；对应分支会保留。</span>
+              <strong>{missing.length} 个工作区的文件夹找不到了</strong>
+              <span>清理只会移除这些失效记录，不会删除任何实际文件；对应的开发线还会保留。</span>
             </div>
             <button type="button" className="btn btn-secondary btn-sm" onClick={() => setPruneOpen(true)} data-testid="prune-open">
               清理失效记录…
@@ -1067,7 +1067,7 @@ export function WorktreesView({
             <input
               ref={searchRef}
               className="search-input"
-              placeholder="搜索工作区名称、分支或路径…"
+              placeholder="搜索工作区、开发线或文件夹…"
               value={query}
               onChange={(event) => setQuery(event.target.value)}
               spellCheck={false}
